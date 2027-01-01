@@ -18,6 +18,7 @@ make build          # Build the fossor binary into the working dir
 make run            # Build and launch against the current directory
 make test           # Run the full test suite
 make vet            # go vet ./...
+make lint           # go vet + golangci-lint (must be installed)
 make check          # vet + test + build
 make deps           # go mod tidy
 make update         # Bump all module deps to latest + tidy
@@ -56,7 +57,7 @@ Keep commits small and focused — one logical change per commit. Branch from `m
 ## Pull Request Checklist
 
 - [ ] `make check` is clean (vet + tests + build).
-- [ ] `golangci-lint run ./...` is clean if you have it installed (CI runs it on every PR).
+- [ ] `make lint` is clean if you have golangci-lint installed (CI runs it on every PR, including PRs stacked on another branch).
 - [ ] `go test -race ./...` is clean if you touched concurrency-sensitive code (CI runs `-race` by default).
 - [ ] User-facing changes have a `CHANGELOG.md` entry under `## [Unreleased]`.
 - [ ] Behavior changes that affect documented keys/flags/states touch the matching reference page in the same PR (see `docs/style.md`).

@@ -3,7 +3,7 @@ MODULE := github.com/yachiko/fossor
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -X $(MODULE)/cmd.Version=$(VERSION)
 
-.PHONY: build run test vet lint clean install deps update testdata testdata-reset tag
+.PHONY: build run test vet lint check clean install deps update testdata testdata-reset tag
 
 build:
 	go build -ldflags "$(LDFLAGS)" -o $(BINARY) .
@@ -21,7 +21,8 @@ vet:
 	go vet ./...
 
 lint: vet
-	@echo "All checks passed"
+	@command -v golangci-lint >/dev/null || { echo "golangci-lint is not installed: https://golangci-lint.run/welcome/install/" >&2; exit 1; }
+	golangci-lint run ./...
 
 deps:
 	go mod tidy
