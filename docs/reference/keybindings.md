@@ -108,7 +108,7 @@ These prompt for confirmation before running:
 - `d` (Stash tab) — drop the selected stash
 - `D` (Branches tab) — force-delete the selected branch
 
-The prompt names the affected file, stash, or branch; for several lock files it shows their number. `y` or `Y` runs the action; any other key cancels it, including `q`, `Esc`, `Tab`, and the tab numbers. `Ctrl+C` still quits. If the stash list reloads while a drop prompt is open, the prompt is cancelled, because `stash@{n}` may then refer to a different stash.
+The prompt names the affected file, stash, or branch; for several lock files it shows their number. `y` or `Y` runs the action; any other key cancels it, including `q`, `Esc`, `Tab`, and the tab numbers. `Ctrl+C` still quits. A drop prompt stays on its stash when the stash list reloads and the stash moved to another `stash@{n}`; if the stash is gone, the prompt is cancelled.
 
 ## See Also
 

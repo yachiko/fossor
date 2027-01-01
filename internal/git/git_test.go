@@ -319,7 +319,7 @@ func TestReadOnlyManageQueries(t *testing.T) {
 	if len(stashes) != 1 || stashes[0].Ref != "stash@{0}" || !strings.Contains(stashes[0].Message, "query stash") {
 		t.Fatalf("stashes = %#v", stashes)
 	}
-	stashDiff, err := g.GetStashDiff(ctx, dir, stashes[0].Ref)
+	stashDiff, err := g.GetStashDiff(ctx, dir, stashes[0].Commit)
 	if err != nil {
 		t.Fatal(err)
 	}

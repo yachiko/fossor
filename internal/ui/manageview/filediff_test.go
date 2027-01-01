@@ -56,7 +56,7 @@ func newDiffModel(g git.Git) Model {
 		{Staged: 'M', DestinationPath: "first.go"},
 		{Staged: 'R', Unstaged: 'M', SourcePath: "old.go", DestinationPath: "new.go"},
 	}
-	m.stashEntries = []git.StashInfo{{Ref: "stash@{0}"}, {Ref: "stash@{1}"}}
+	m.stashEntries = []git.StashInfo{{Commit: "c1", Ref: "stash@{0}"}, {Commit: "c2", Ref: "stash@{1}"}}
 	return m
 }
 

@@ -27,7 +27,9 @@ type Git interface {
 	GetFileDiff(ctx context.Context, path string, change ChangeInfo) (Diff, error)
 	GetStagedDiff(ctx context.Context, path string) (Diff, error)
 	GetStashes(ctx context.Context, path string) ([]StashInfo, error)
-	GetStashDiff(ctx context.Context, path, ref string) (Diff, error)
+	GetStashDiff(ctx context.Context, path, commit string) (Diff, error)
+	PopStash(ctx context.Context, path, commit string) error
+	DropStash(ctx context.Context, path, commit string) error
 	GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error)
 	GetLog(ctx context.Context, path string, n int) ([]CommitInfo, error)
 	Fetch(ctx context.Context, path string) error
@@ -386,7 +388,7 @@ func (g *ExecGit) GetStagedDiff(ctx context.Context, path string) (Diff, error) 
 }
 
 func (g *ExecGit) GetStashes(ctx context.Context, path string) ([]StashInfo, error) {
-	out, err := g.run(ctx, path, "stash", "list", "--format=%gd%x09%gs")
+	out, err := g.run(ctx, path, "stash", "list", "--format=%H%x09%gd%x09%gs")
 	if err != nil {
 		return nil, err
 	}
@@ -395,17 +397,18 @@ func (g *ExecGit) GetStashes(ctx context.Context, path string) ([]StashInfo, err
 	}
 	stashes := make([]StashInfo, 0, strings.Count(out, "\n")+1)
 	for _, line := range strings.Split(out, "\n") {
-		parts := strings.SplitN(line, "\t", 2)
-		if len(parts) != 2 {
+		parts := strings.SplitN(line, "\t", 3)
+		if len(parts) != 3 {
 			continue
 		}
-		stashes = append(stashes, StashInfo{Ref: Sanitize(parts[0]), Message: Sanitize(parts[1])})
+		stashes = append(stashes, StashInfo{Commit: parts[0], Ref: Sanitize(parts[1]), Message: Sanitize(parts[2])})
 	}
 	return stashes, nil
 }
 
-func (g *ExecGit) GetStashDiff(ctx context.Context, path, ref string) (Diff, error) {
-	return g.runDiff(ctx, path, "stash", "show", "-p", "--", ref)
+// GetStashDiff returns the diff of the stash with the given commit.
+func (g *ExecGit) GetStashDiff(ctx context.Context, path, commit string) (Diff, error) {
+	return g.runDiff(ctx, path, "stash", "show", "-p", "--", commit)
 }
 
 func (g *ExecGit) GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error) {

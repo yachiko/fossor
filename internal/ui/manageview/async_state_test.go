@@ -30,7 +30,7 @@ func TestDiffResultMustMatchCurrentSelectionAndRequest(t *testing.T) {
 
 func TestStashResultMustMatchCurrentEntryAndRequest(t *testing.T) {
 	m := NewWithCoordinator(nil, git.RepoInfo{Path: "/repo"}, true, nil, 9)
-	m.stashEntries = []git.StashInfo{{Ref: "stash@{0}", Message: "first"}, {Ref: "stash@{1}", Message: "second"}}
+	m.stashEntries = []git.StashInfo{{Commit: "c1", Ref: "stash@{0}", Message: "first"}, {Commit: "c2", Ref: "stash@{1}", Message: "second"}}
 	m.stashDiffLoaded = true
 	m.stashDiffView.SetContent("first preview")
 
@@ -39,12 +39,12 @@ func TestStashResultMustMatchCurrentEntryAndRequest(t *testing.T) {
 		t.Fatal("changing stashes must clear the previous preview while the new one loads")
 	}
 
-	m.HandleInternalMsg(stashDiffLoadedMsg{entry: "stash@{0}", content: diffContent(git.Diff{Text: "first result"}), session: 9, path: "/repo", request: 0})
+	m.HandleInternalMsg(stashDiffLoadedMsg{commit: "c1", content: diffContent(git.Diff{Text: "first result"}), session: 9, path: "/repo", request: 0})
 	if m.stashDiffLoaded {
 		t.Fatal("stale stash result replaced the loading preview")
 	}
 
-	m.HandleInternalMsg(stashDiffLoadedMsg{entry: "stash@{1}", content: diffContent(git.Diff{Text: "+second result"}), session: 9, path: "/repo", request: 1})
+	m.HandleInternalMsg(stashDiffLoadedMsg{commit: "c2", content: diffContent(git.Diff{Text: "+second result"}), session: 9, path: "/repo", request: 1})
 	if !m.stashDiffLoaded || !strings.Contains(m.stashDiffView.View(), "second result") {
 		t.Fatal("current stash result was not displayed")
 	}

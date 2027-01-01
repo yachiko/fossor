@@ -100,7 +100,8 @@ func (c ChangeInfo) isUntracked() bool {
 
 // StashInfo describes one entry in the stash reflog.
 type StashInfo struct {
-	Ref     string
+	Commit  string // object ID of the stash commit; identifies the stash
+	Ref     string // stash@{n}, its position when the list was read; for display only
 	Message string
 }
 

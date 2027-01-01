@@ -27,10 +27,9 @@ type confirmation struct {
 	detail string // text after the target, before the question mark
 	accept func(*Model) tea.Cmd
 
-	// stashRef marks a target addressed by its position in the stash list. The
-	// ref may name a different stash once the list changes, so a reload cancels
-	// the prompt.
-	stashRef bool
+	// stash is the commit of the stash the prompt is about, "" for other targets.
+	// A reload uses it to keep the stash@{n} in target current.
+	stash string
 }
 
 // askConfirm opens the prompt. Nothing runs until the user presses y.

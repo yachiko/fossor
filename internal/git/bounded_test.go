@@ -88,7 +88,7 @@ func diffKinds(t *testing.T, content string) map[string]func() (Diff, error) {
 		"untracked": func() (Diff, error) { return r.g.GetFileDiff(ctx, r.dir, untracked) },
 		"unborn":    func() (Diff, error) { return unborn.g.GetFileDiff(ctx, unborn.dir, staged) },
 		"staged":    func() (Diff, error) { return r.g.GetStagedDiff(ctx, r.dir) },
-		"stash":     func() (Diff, error) { return r.g.GetStashDiff(ctx, r.dir, "stash@{0}") },
+		"stash":     func() (Diff, error) { return r.g.GetStashDiff(ctx, r.dir, r.git("rev-parse", "stash@{0}")) },
 	}
 }
 
