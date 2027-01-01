@@ -492,15 +492,18 @@ func (p *bulkProgress) summary(op string) string {
 // bulkRefreshCmd re-reads the repo a bulk operation finished on, or returns nil
 // if the repo has left the list. Commands run on their own goroutines while
 // Update re-sorts the repo list in place, so everything the command needs is
-// resolved here.
+// resolved here. Like their single-repo counterparts, pull and fetch decide the
+// row's verification state; switch is local and leaves it alone.
 func (a *App) bulkRefreshCmd(msg common.BulkOperationTickMsg) tea.Cmd {
 	if !a.mainScreen.HasRepo(msg.Path) {
 		return nil
 	}
 	g, ctx, path := a.git, a.appCtx, msg.Path
+	remote := msg.Op == "pull" || msg.Op == "fetch"
+	verified, remoteError := remote && msg.Err == nil, remote && msg.Err != nil
 	return func() tea.Msg {
 		updated, _ := g.GetRepoInfo(ctx, path)
-		return common.RepoUpdatedMsg{Repo: updated, Source: common.RepoUpdateUserAction}
+		return common.RepoUpdatedMsg{Repo: updated, Verified: verified, RemoteError: remoteError, Source: common.RepoUpdateUserAction}
 	}
 }
 

@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Status messages keep their full display time: an older message's timer no longer clears a newer one, and scan progress no longer overwrites operation results and errors. Progress reappears once the message expires.
 - Bulk pull, fetch and switch no longer read the repo list from a background goroutine while it is being updated and re-sorted.
 - Bulk pull, fetch and switch report their outcome once, after the last repo has finished, with counts and the names of failed repos, e.g. `Bulk pull complete: 12 ok, 2 failed (api, web)`. Previously the message said only `Bulk pull complete`, even if every repo failed, and a late `pull x done` could replace it.
+- Bulk pull and fetch now update each row's remote state like `p` and `f` do: a failure marks the row as a remote error, and a success marks it as verified.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

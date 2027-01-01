@@ -15,6 +15,7 @@ import (
 
 	"github.com/yachiko/fossor/internal/git"
 	"github.com/yachiko/fossor/internal/ui/common"
+	"github.com/yachiko/fossor/internal/ui/mainscreen"
 )
 
 // bulkGit is a fake whose remote operations and branch switches fail for the
@@ -219,4 +220,62 @@ func TestInterleavedBulkBatchesCountSeparately(t *testing.T) {
 	assertExactStatus(t, a, "Bulk pull complete: 0 ok, 2 failed (alpha, beta)")
 	a.Update(clearPull)
 	assertExactStatus(t, a, "")
+}
+
+func TestBulkResultsUpdateVerification(t *testing.T) {
+	const (
+		checking    = mainscreen.Checking
+		verified    = mainscreen.Verified
+		remoteError = mainscreen.RemoteError
+	)
+	for _, tc := range []struct {
+		key    string
+		before mainscreen.VerificationState
+		err    error
+		want   mainscreen.VerificationState
+	}{
+		{"F", checking, nil, verified},
+		{"F", verified, errors.New("offline"), remoteError},
+		{"P", checking, nil, verified},
+		{"P", verified, errors.New("offline"), remoteError},
+		{"D", checking, nil, checking},
+		{"D", verified, errors.New("dirty"), verified},
+	} {
+		t.Run(fmt.Sprintf("%s err=%v", tc.key, tc.err), func(t *testing.T) {
+			a := newBulkApp(t, &bulkGit{fail: map[string]error{"/alpha": tc.err}}, "alpha")
+			a.mainScreen.SetVerification("/alpha", tc.before)
+			deliverBulk(a, startBulk(t, a, tc.key))
+			if got := a.mainScreen.Verification("/alpha"); got != tc.want {
+				t.Errorf("verification = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// A row can turn into a remote error after its bulk operation was started, for
+// example through a discovery fetch that fails first.
+func TestBulkResultAfterRemoteError(t *testing.T) {
+	for key, want := range map[string]mainscreen.VerificationState{
+		"F": mainscreen.Verified,
+		"P": mainscreen.Verified,
+		"D": mainscreen.RemoteError,
+	} {
+		a := newBulkApp(t, &bulkGit{}, "alpha")
+		ticks := startBulk(t, a, key)
+		a.mainScreen.SetVerification("/alpha", mainscreen.RemoteError)
+		deliverBulk(a, ticks)
+		if got := a.mainScreen.Verification("/alpha"); got != want {
+			t.Errorf("%s: verification = %v, want %v", key, got, want)
+		}
+	}
+}
+
+// deliverBulk delivers ticks and the repo updates their refreshes produce.
+func deliverBulk(a *App, ticks []common.BulkOperationTickMsg) {
+	for _, tick := range ticks {
+		_, cmd := a.Update(tick)
+		for _, msg := range collect(cmd) {
+			a.Update(msg)
+		}
+	}
 }
