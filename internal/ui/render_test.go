@@ -78,3 +78,94 @@ func renderedRow(t *testing.T, a *App, name string) string {
 	t.Fatalf("no rendered row contains %q:\n%s", name, a.View())
 	return ""
 }
+
+// newScanningApp returns a sized app with colours forced on and one local
+// discovery result received, so the status bar shows scan progress.
+func newScanningApp(t *testing.T) *App {
+	t.Helper()
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.TrueColor)
+	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
+	cacheDir := git.CacheDir
+	git.CacheDir = t.TempDir()
+	t.Cleanup(func() { git.CacheDir = cacheDir })
+
+	a := NewApp(nil, t.TempDir(), false, false, true, "")
+	a.liveRepos = make(map[string]git.RepoInfo)
+	a.localRepos = make(map[string]git.RepoInfo)
+	a.discovering = true
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: 20})
+	repo := git.RepoInfo{Path: "/alpha", Name: "alpha", Branch: "main", DefaultBranch: "main"}
+	a.Update(common.RepoDiscoveredMsg{Repo: repo, Path: repo.Path, Local: true})
+	return a
+}
+
+func assertNoSpinner(t *testing.T, a *App) {
+	t.Helper()
+	view := a.View()
+	for _, frame := range a.spinner.Spinner.Frames {
+		if strings.Contains(view, strings.TrimSpace(frame)) {
+			t.Errorf("view contains spinner frame %q:\n%s", frame, view)
+		}
+	}
+}
+
+func TestStatusBarKeepsSpinnerEscapes(t *testing.T) {
+	a := newScanningApp(t)
+	frame := a.spinner.View()
+	if !strings.Contains(frame, "\x1b[") {
+		t.Fatalf("spinner frame %q has no colour; the test proves nothing", frame)
+	}
+
+	line := renderedRow(t, a, "Scanning... (1 repos found; refreshing 0/1)")
+	if !strings.Contains(line, frame) || strings.Contains(line, "?[") {
+		t.Errorf("scan status line = %q, want intact spinner %q", line, frame)
+	}
+
+	a.Update(common.DiscoveryCompleteMsg{LocalDone: true})
+	line = renderedRow(t, a, "Refreshing remotes: 0/1")
+	if !strings.Contains(line, frame) || strings.Contains(line, "?[") {
+		t.Errorf("refresh status line = %q, want intact spinner %q", line, frame)
+	}
+}
+
+func TestSpinnerTickAnimatesStatusBar(t *testing.T) {
+	a := newScanningApp(t)
+	before := a.spinner.View()
+	_, cmd := a.Update(a.spinner.Tick())
+	if cmd == nil {
+		t.Error("spinner tick during discovery did not schedule the next tick")
+	}
+	after := a.spinner.View()
+	if before == after {
+		t.Fatalf("spinner did not advance from %q", before)
+	}
+	if line := renderedRow(t, a, "Scanning..."); !strings.Contains(line, after) || strings.Contains(line, before) {
+		t.Errorf("status line after tick = %q, want frame %q instead of %q", line, after, before)
+	}
+}
+
+func TestStatusBarSanitisesMessages(t *testing.T) {
+	a := newScanningApp(t)
+	a.Update(common.StatusMsg{Text: "Pulling evil\x1b[2Jrepo"})
+	if line := renderedRow(t, a, "Pulling"); !strings.Contains(line, "evil?[2Jrepo") {
+		t.Errorf("status line = %q, want ESC neutralised", line)
+	}
+	// Operation messages carry no spinner, even while discovery is running.
+	assertNoSpinner(t, a)
+	a.Update(a.spinner.Tick())
+	assertNoSpinner(t, a)
+}
+
+func TestNoSpinnerAfterDiscovery(t *testing.T) {
+	a := newScanningApp(t)
+	tick := a.spinner.Tick()
+	a.Update(common.DiscoveryCompleteMsg{LocalDone: true})
+	a.Update(common.DiscoveryCompleteMsg{Complete: true})
+	renderedRow(t, a, "Scan complete: 1 repos")
+	assertNoSpinner(t, a)
+
+	// A tick already in flight must not bring the spinner back.
+	a.Update(tick)
+	assertNoSpinner(t, a)
+}

@@ -84,6 +84,8 @@ type Model struct {
 	width        int
 	height       int
 	statusMsg    string
+	inProgress   bool   // statusMsg describes running work; show the spinner
+	spinner      string // current rendered spinner frame
 	verification map[string]VerificationState
 	collapsed    map[string]bool
 	ctx          context.Context
@@ -154,8 +156,22 @@ func (m *Model) SetSize(w, h int) {
 	m.height = h
 }
 
+// SetStatus shows a plain status message without a spinner.
 func (m *Model) SetStatus(msg string) {
 	m.statusMsg = msg
+	m.inProgress = false
+}
+
+// SetProgress shows a status message with the spinner in front of it until the
+// next SetStatus.
+func (m *Model) SetProgress(msg string) {
+	m.statusMsg = msg
+	m.inProgress = true
+}
+
+// SetSpinner stores the rendered spinner frame shown by progress messages.
+func (m *Model) SetSpinner(frame string) {
+	m.spinner = frame
 }
 
 // TableHeight returns the number of visible table rows.

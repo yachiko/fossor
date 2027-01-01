@@ -298,7 +298,11 @@ func (m *Model) View() string {
 		helpPairs = append(helpPairs, "o", "open")
 	}
 	helpPairs = append(helpPairs, "q", "quit")
-	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
+	var prefix components.StyledPrefix
+	if m.inProgress {
+		prefix = components.StyledPrefix(m.spinner + " ")
+	}
+	b.WriteString(components.StatusBar(m.width, helpPairs, prefix, m.statusMsg))
 
 	return b.String()
 }
