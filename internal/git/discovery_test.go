@@ -374,3 +374,7 @@ func (g *discoveryTestGit) SwitchBranch(context.Context, string, string) (string
 func (g *discoveryTestGit) RunShellCommand(context.Context, string, string, ...string) (string, error) {
 	return "", nil
 }
+
+func (g *discoveryTestGit) RunLocal(context.Context, string, ...string) (LocalOutput, error) {
+	return LocalOutput{}, nil
+}

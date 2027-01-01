@@ -57,6 +57,68 @@ func TestQuitCancelsApplicationAndManageContexts(t *testing.T) {
 	}
 }
 
+// blockingGit holds local actions until their context ends or release is closed.
+type blockingGit struct {
+	git.Git
+	started, release chan struct{}
+}
+
+func (g blockingGit) RunLocal(ctx context.Context, _ string, _ ...string) (git.LocalOutput, error) {
+	close(g.started)
+	select {
+	case <-ctx.Done():
+		return git.LocalOutput{}, ctx.Err()
+	case <-g.release:
+		return git.LocalOutput{}, nil
+	}
+}
+
+func (g blockingGit) GetRepoInfo(ctx context.Context, path string) (git.RepoInfo, error) {
+	return git.RepoInfo{Path: path, Branch: "after"}, ctx.Err()
+}
+
+func TestLocalActionOutlivesTheViewButNotTheApp(t *testing.T) {
+	start := func() (*App, blockingGit, chan tea.Msg) {
+		g := blockingGit{started: make(chan struct{}), release: make(chan struct{})}
+		a := NewApp(g, t.TempDir(), false, true, true, "")
+		repo := git.RepoInfo{Path: "/repo", Name: "repo", Changes: 1}
+		a.mainScreen.UpdateRepo(repo)
+		a.mainScreen.SetVerification(repo.Path, mainscreen.Verified)
+		a.Update(common.SwitchToManageMsg{Repo: repo})
+		cmd := a.manageModel.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("a")})
+		if cmd == nil {
+			t.Fatal("stage all did not start")
+		}
+		result := make(chan tea.Msg, 1)
+		go func() { result <- cmd() }()
+		<-g.started
+		return a, g, result
+	}
+
+	a, g, result := start()
+	a.Update(common.SwitchToMainMsg{})
+	select {
+	case msg := <-result:
+		t.Fatalf("closing the view ended the action: %v", msg)
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(g.release)
+	for _, cmd := range (<-result).(tea.BatchMsg) {
+		a.Update(cmd())
+	}
+	if repo := a.mainScreen.Repos[0]; repo.Branch != "after" {
+		t.Errorf("the main screen still shows the state before the action: %+v", repo)
+	}
+
+	a, _, result = start()
+	a.Update(tea.KeyMsg{Type: tea.KeyCtrlC})
+	select {
+	case <-result:
+	case <-time.After(10 * time.Second):
+		t.Fatal("quitting did not end the action")
+	}
+}
+
 func TestOpenManageViewReceivesDiscoveryVerification(t *testing.T) {
 	a := NewApp(nil, t.TempDir(), false, false, true, "")
 	a.liveRepos = make(map[string]git.RepoInfo)

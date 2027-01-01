@@ -36,6 +36,7 @@ type Git interface {
 	Pull(ctx context.Context, path string) (string, error)
 	Push(ctx context.Context, path string) (string, error)
 	RunCommand(ctx context.Context, path string, args ...string) (string, error)
+	RunLocal(ctx context.Context, path string, args ...string) (LocalOutput, error)
 	SwitchBranch(ctx context.Context, path, branch string) (string, error)
 	RunShellCommand(ctx context.Context, dir string, name string, args ...string) (string, error)
 }

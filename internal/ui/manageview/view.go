@@ -73,20 +73,6 @@ func (m *Model) viewStatus() string {
 
 	// === Bottom section (rendered first to measure height) ===
 
-	if m.lastAction != "" {
-		actionLabel := lipgloss.NewStyle().Foreground(common.ColorAccent).Render(git.Sanitize(m.lastAction))
-		if m.lastErr != nil {
-			fmt.Fprintf(&bottom, "  %s: %s\n", actionLabel, lipgloss.NewStyle().Foreground(common.ColorRed).Render(git.Sanitize(m.lastErr.Error())))
-			bottom.WriteString(lockHint(m.lastErr))
-		} else {
-			result := "done"
-			if m.lastOutput != "" {
-				result = git.Sanitize(m.lastOutput)
-			}
-			fmt.Fprintf(&bottom, "  %s: %s\n", actionLabel, lipgloss.NewStyle().Foreground(common.ColorGreen).Render(result))
-		}
-	}
-
 	switch m.mode {
 	case modeConfirm:
 		bottom.WriteString(m.confirmLine())
@@ -99,9 +85,10 @@ func (m *Model) viewStatus() string {
 	bottom.WriteString(m.renderActionGrid())
 
 	helpPairs := []string{"↑↓", "files", "pgup/dn", "diff", "x", "restore", "X", "delete", "tab", "switch", "esc", "back", "q", "quit"}
-	bottom.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
+	bottom.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
 
-	bottomStr := bottom.String()
+	room := m.height - headerLines - 2*sepLines - 1 - minPanelLines - strings.Count(bottom.String(), "\n")
+	bottomStr := m.resultBlock(room) + bottom.String()
 	bottomHeight := strings.Count(bottomStr, "\n")
 
 	// === Top section (panels fill remaining space) ===
@@ -110,8 +97,8 @@ func (m *Model) viewStatus() string {
 
 	// Panel height: total minus header, separators, padding, and bottom section
 	panelHeight := m.height - headerLines - 2*sepLines - 1 - bottomHeight
-	if panelHeight < 3 {
-		panelHeight = 3
+	if panelHeight < minPanelLines {
+		panelHeight = minPanelLines
 	}
 
 	fileListWidth := m.width / 3

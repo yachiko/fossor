@@ -34,7 +34,7 @@ Fossor discovers git repos in a directory, shows their consolidated status (bran
   - **History** -- scrollable commit log
   - **Stash** -- stash entries with diff preview, pop and drop
   - **Branches** -- branch table with ahead/behind indicators, merged status, switch/create/rename/delete
-- **Interactive git commands** -- operations that need terminal access (commit editor, interactive rebase, merge conflicts) suspend the TUI and hand the terminal to git
+- **Interactive git commands** -- operations that may need the terminal (remotes, commits, merge, rebase) suspend the TUI and hand the terminal to git; local ones run in place and show git's message
 - **Inline commit** -- write commit messages in-app with staged diff visible, or open `$EDITOR` for longer messages
 - **Submodule support** -- detected and labeled in file list, submodule-aware diffs
 

@@ -30,8 +30,9 @@ func (m *Model) contentHeight(extraChrome int) int {
 	return h
 }
 
-// renderWithChrome wraps tab content with top/bottom separators, padding, and status bar.
-func (m *Model) renderWithChrome(content string, helpPairs []string) string {
+// renderWithChrome wraps tab content with top/bottom separators, padding, the
+// given result of the last action, and status bar.
+func (m *Model) renderWithChrome(content, result string, helpPairs []string) string {
 	var b strings.Builder
 	sep := separator(m.width)
 
@@ -40,15 +41,15 @@ func (m *Model) renderWithChrome(content string, helpPairs []string) string {
 
 	// Pad to push bottom separator + status bar to the bottom
 	lines := strings.Count(b.String(), "\n")
-	confirm := m.confirmLine()
-	target := m.height - headerLines - statusBarLines - sepLines - strings.Count(confirm, "\n")
+	below := result + m.confirmLine()
+	target := m.height - headerLines - statusBarLines - sepLines - strings.Count(below, "\n")
 	for i := lines; i < target; i++ {
 		b.WriteString("\n")
 	}
 
 	b.WriteString(sep + "\n")
-	b.WriteString(confirm)
-	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
+	b.WriteString(below)
+	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
 
 	return b.String()
 }

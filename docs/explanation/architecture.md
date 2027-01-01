@@ -10,7 +10,7 @@ High-level flow (happy path):
 4. Each message lands in `App.Update`, which forwards to `mainscreen.UpdateRepo` to grow the table live.
 5. The user navigates with the keybindings; pressing `Enter` constructs a `manageview.Model` and switches screens.
 6. The manage view loads commits / stash / branches lazily as tabs are entered, and renders the Status tab from `git status --porcelain` + `git diff` output.
-7. Actions that need terminal access (commit editor, `rebase -i`, conflict resolution) suspend the TUI via `tea.ExecProcess` and hand the terminal to `git`.
+7. Local actions such as staging, discarding or switching branches run `git` in the background and show its message. Actions that may need the terminal (anything that talks to a remote, creates a commit or opens an editor) suspend the TUI via `tea.ExecProcess` and hand the terminal to `git`.
 
 ## Components
 
@@ -67,17 +67,32 @@ The Tea `Cmd` that wraps the channel is re-issued on every received message, so 
 
 ## Action Registry
 
-`internal/ui/manageview/registry.go` defines a list of declarative `Action` entries — each with a key, label, condition for enabling, optional confirmation gate, and a handler that returns a `tea.Cmd`. The action grid view reads this registry to render the bottom half of the Status tab. Adding a new repo action is a one-entry registry change plus the handler.
+`internal/ui/manageview/registry.go` defines a list of declarative `Action` entries — each with a key, label, condition for enabling, optional confirmation gate, a command builder, and `Run`, which says how the command runs and why. The action grid view reads this registry to render the bottom half of the Status tab. Adding a new repo action is a one-entry registry change; a test fails when it does not state `Run`.
+
+## Running Actions
+
+| `Run`                   | Actions                                                                                     | Reason                                                                     |
+| ----------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Captured                | stage, unstage, discard, delete file, stash, pop, drop, reset, switch, branch create / rename / delete | Changes only the local repository and never asks anything                   |
+| Terminal                | pull, push, fetch, submodule update                                                         | Credential, SSH passphrase and host key prompts; progress                  |
+| Terminal                | commit (inline and editor), `rebase -i`                                                     | Editor, signing passphrase, hooks that talk to the user                    |
+| Terminal, errors copied | merge, rebase, cherry-pick                                                                  | May sign a commit or open an editor                                        |
+
+Captured actions go through `Git.RunLocal`: output is captured, stdin is empty, and there is no terminal to prompt on. One action runs at a time per manage view; until it ends, the status bar says `running <action>…` and keys for other actions are ignored, while navigation keeps working. Every list is reloaded once when it ends. An action built from several commands stops at the first that fails.
+
+Closing the manage view does not stop a captured action, because a change applied halfway is worse than one that lands late. Each of its commands is stopped after 10 minutes, and quitting Fossor stops it at once: first with `SIGTERM`, so that `git` removes its lock files.
+
+For merge, rebase and cherry-pick, stderr is copied while it goes to the terminal, and only lines that `git` itself starts with `error:`, `fatal:`, `hint:` or `merge:` are kept. Git then sees no terminal on stderr and hides its progress meters. That is why pull, push and fetch are excluded. Commits are excluded because `git` gives hooks its stderr as their only output, and a hook that talks to the user needs a terminal there; the same goes for an editor that draws on stderr.
 
 ## Concurrency
 
 - Discovery: fan-out goroutines + buffered channel.
-- Fetch and pull operations sharing a resolved common Git directory are serialized by `OperationCoordinator`; local checkout operations remain independent.
+- Fetch and pull operations sharing a resolved common Git directory are serialized by `OperationCoordinator`; local actions remain independent, so that staging a file never waits for a fetch. Git's own locks settle the rare collision.
 - Background refresh: a 30-second `tea.Tick` posts `RefreshTickMsg`; only the main screen acts on it, and only for the selected repo.
 - All `git` calls go through `exec.CommandContext` so they respect cancellation when the app shuts down.
 - Background `git` runs without a controlling terminal (its own session on Linux/macOS) and with `GIT_TERMINAL_PROMPT=0`, so credential and SSH passphrase prompts fail instead of drawing over the TUI; SSH agents and credential helpers still work. Interactive handoffs (`tea.ExecProcess`) keep the terminal.
 - Remote work nobody explicitly asked for — discovery fetches, auto-refresh fetches, the remote default-branch query — is bounded by a 2-minute timeout and then reported as a remote error. User-initiated fetch, pull and push are not time-limited.
-- Status reads use `--no-optional-locks`, so they never take `index.lock` from a Git command the user is running elsewhere.
+- Status reads use `--no-optional-locks` and diffs turn off `diff.autoRefreshIndex`, so they never take `index.lock` from a Git command the user is running elsewhere.
 
 ## Stale Lock Recovery
 

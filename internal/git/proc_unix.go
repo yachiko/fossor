@@ -22,3 +22,23 @@ func detach(cmd *exec.Cmd) {
 		return os.ErrProcessDone
 	}
 }
+
+// detachGracefully is detach for commands that change the repository. Ending
+// them starts with SIGTERM, on which Git removes its lock files.
+func detachGracefully(cmd *exec.Cmd) {
+	detach(cmd)
+	cmd.Cancel = func() error {
+		if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM); err != syscall.ESRCH {
+			return err
+		}
+		return os.ErrProcessDone
+	}
+}
+
+// killLeftovers ends what is left of the process group of a stopped command,
+// such as a hook that ignores SIGTERM.
+func killLeftovers(cmd *exec.Cmd) {
+	if cmd.Process != nil {
+		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
+	}
+}

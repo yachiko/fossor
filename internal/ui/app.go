@@ -223,6 +223,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.cancelManage = cancelManage
 		fm := manageview.NewWithCoordinator(a.git, msg.Repo, a.mainScreen.Verification(msg.Repo.Path).Actionable(), a.coordinator, a.manageSession)
 		fm.SetContext(manageCtx, a.manageSession)
+		fm.SetActionContext(a.appCtx)
 		fm.SetSize(a.width, a.height)
 		a.manageModel = &fm
 		a.screen = screenManage

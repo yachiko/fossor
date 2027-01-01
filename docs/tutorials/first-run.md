@@ -78,7 +78,7 @@ On the **Status tab**, try:
 - `c` to write a commit message inline (staged diff stays visible above), then `Ctrl+S` to commit.
 - `p` to pull, `u` to push.
 
-If you trigger an interactive operation — `C` (commit via editor), `B` (rebase -i), or you hit a merge conflict — Fossor suspends, hands the terminal to `git`, and resumes when you exit.
+Operations that may need your input — pull, push, fetch, commit, merge, rebase, cherry-pick — suspend Fossor, hand the terminal to `git`, and resume when `git` exits. Everything else runs in place.
 
 ## 5. Quit
 

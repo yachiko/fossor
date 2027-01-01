@@ -39,23 +39,22 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		})
 	case execFinishedMsg:
 		if msg.session != m.sessionID {
+			if msg.path != "" && msg.path == m.Repo.Path {
+				// The repository was reopened while the action was running.
+				return true, m.refreshAfterAction()
+			}
 			return true, nil
 		}
-		m.lastAction = msg.action
-		m.lastErr = msg.err
+		m.running = ""
+		m.showResult(msg.action, msg.summary, msg.err)
 		if msg.err != nil {
-			m.lastOutput = msg.err.Error()
 			if msg.action == "pull" || msg.action == "fetch" {
 				m.remoteErrorAfterRefresh = true
 			}
 		} else {
-			m.lastOutput = ""
 			if msg.action == "pull" || msg.action == "fetch" {
 				m.verifyAfterRefresh = true
 			}
-		}
-		if msg.stashTab {
-			m.statusMsg = stashResult(msg.action, msg.err)
 		}
 		return true, m.refreshAfterAction()
 	case locksFoundMsg:
@@ -209,18 +208,22 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	return false, nil
 }
 
-// refreshAfterAction reloads everything an action may have changed.
+// refreshAfterAction reloads everything an action may have changed, and drops
+// the results of loads that started before it ended.
 func (m *Model) refreshAfterAction() tea.Cmd {
 	cmds := []tea.Cmd{m.refreshRepo(), m.refreshStash(), m.loadChanges()}
-	reloadCommits, reloadBranches := m.commitsLoaded, m.branchesLoaded
+	m.commitsRequest++
+	m.branchesRequest++
+	m.diffRequest++
+	m.stashDiffRequest++
 	m.commitsLoaded, m.branchesLoaded = false, false
 	m.stashDiffLoaded, m.diffLoaded = false, false
 	m.diffView.SetContent("")
 	m.stashDiffView.SetContent("")
-	if reloadCommits && m.activeTab == TabHistory {
+	if m.activeTab == TabHistory {
 		cmds = append(cmds, m.loadCommits())
 	}
-	if reloadBranches && m.activeTab == TabBranches {
+	if m.activeTab == TabBranches {
 		cmds = append(cmds, m.loadBranches())
 	}
 	return tea.Batch(cmds...)
@@ -272,6 +275,10 @@ func (m *Model) updateNormal(msg tea.Msg) tea.Cmd {
 		}
 	}
 
+	if m.running != "" && m.activeTab != TabHistory && !isNavigationKey(key) {
+		return nil
+	}
+
 	// Per-tab key handling
 	if !m.verified && m.activeTab != TabStatus {
 		return nil
@@ -289,8 +296,18 @@ func (m *Model) updateNormal(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// isNavigationKey reports whether key only moves within a tab.
+func isNavigationKey(key string) bool {
+	switch key {
+	case "up", "down", "pgup", "pgdown":
+		return true
+	}
+	return false
+}
+
 func (m *Model) switchTab(tab int) tea.Cmd {
 	m.activeTab = tab
+	m.resultTab = TabStatus
 	switch tab {
 	case TabHistory:
 		if !m.commitsLoaded {
@@ -346,12 +363,7 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 				verb, target = "Discard rename", c.SourcePath+" → "+c.DestinationPath
 			}
 			return m.askConfirm(confirmation{verb: verb, target: target, accept: func(m *Model) tea.Cmd {
-				cmds := restoreChangeCmds(m.Repo.Path, c)
-				processes := make([]tea.Cmd, 0, len(cmds))
-				for _, cmd := range cmds {
-					processes = append(processes, tea.ExecProcess(cmd, m.execFinished("restore "+c.DestinationPath)))
-				}
-				return tea.Sequence(processes...)
+				return m.start("restore "+c.DestinationPath, discardRun, restoreChangeCmds(m.Repo.Path, c)...)
 			}})
 		}
 		return nil
@@ -360,7 +372,7 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 		if c, ok := m.selectedChange(); ok && (c.Staged == '?' || c.Unstaged == '?') && !c.IsSubmodule {
 			return m.askConfirm(confirmation{verb: "Delete untracked", target: c.DestinationPath, accept: func(m *Model) tea.Cmd {
 				cmd := gitPathCmd(m.Repo.Path, []string{"clean", "-d", "-f"}, c.DestinationPath)
-				return tea.ExecProcess(cmd, m.execFinished("delete "+c.DestinationPath))
+				return m.start("delete "+c.DestinationPath, deleteFileRun, cmd)
 			}})
 		}
 		return nil
@@ -483,7 +495,7 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 				action = "rename " + old + " → " + name
 			}
 			if cmd != nil {
-				return tea.ExecProcess(cmd, m.execFinished(action))
+				return m.start(action, editBranchRun, cmd)
 			}
 			return nil
 		}
@@ -504,7 +516,7 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		if len(m.branches) > 0 && !m.branches[m.branchCursor].IsCurrent {
 			name := m.branches[m.branchCursor].Name
 			cmd := gitRefCmd(m.Repo.Path, []string{"switch"}, name)
-			return tea.ExecProcess(cmd, m.execFinished("switch "+name))
+			return m.start("switch "+name, switchBranchRun, cmd)
 		}
 	case "n":
 		// Create new branch
@@ -529,7 +541,7 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		if len(m.branches) > 0 && !m.branches[m.branchCursor].IsCurrent {
 			name := m.branches[m.branchCursor].Name
 			cmd := gitRefCmd(m.Repo.Path, []string{"branch", "-d"}, name)
-			return tea.ExecProcess(cmd, m.execFinished("delete "+name))
+			return m.start("delete "+name, editBranchRun, cmd)
 		}
 	case "D":
 		// Force delete branch
@@ -537,7 +549,7 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 			name := m.branches[m.branchCursor].Name
 			return m.askConfirm(confirmation{verb: "Force-delete branch", target: name, accept: func(m *Model) tea.Cmd {
 				cmd := gitRefCmd(m.Repo.Path, []string{"branch", "-D"}, name)
-				return tea.ExecProcess(cmd, m.execFinished("force delete "+name))
+				return m.start("force delete "+name, editBranchRun, cmd)
 			}})
 		}
 	}
@@ -623,7 +635,7 @@ func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
 		m.mode = modeNormal
 		m.commitInput.Blur()
 		cmd := gitCmd(m.Repo.Path, "commit", "-m", message)
-		return tea.ExecProcess(cmd, m.execFinished("commit"))
+		return m.start("commit", inlineCommitRun, cmd)
 	case "pgup", "pgdown":
 		var cmd tea.Cmd
 		m.commitDiffView, cmd = m.commitDiffView.Update(kmsg)
@@ -677,6 +689,10 @@ func (m *Model) executeAction(action Action, input string) tea.Cmd {
 	cmd := action.BuildCmd(m.Repo, input)
 	actionName := action.Name
 	if action.Category == CatRemote && m.Coordinator != nil {
+		if m.running != "" {
+			return nil
+		}
+		m.running = actionName // also while it waits for its turn
 		coordinator := m.Coordinator
 		key := m.Repo.CoordinatorKey()
 		return func() tea.Msg {
@@ -691,7 +707,7 @@ func (m *Model) executeAction(action Action, input string) tea.Cmd {
 			return remoteOperationReadyMsg{action: actionName, cmd: cmd, release: release, session: m.sessionID}
 		}
 	}
-	return tea.ExecProcess(cmd, m.execFinished(actionName))
+	return m.start(actionName, action.Run, cmd)
 }
 
 func (m *Model) execFinished(action string) func(error) tea.Msg {
@@ -703,8 +719,7 @@ func (m *Model) executeSelectedAction(action Action, change git.ChangeInfo) tea.
 	if action.BuildSelectedCmd == nil {
 		return m.executeAction(action, change.DestinationPath)
 	}
-	cmd := action.BuildSelectedCmd(m.Repo, change)
-	return tea.ExecProcess(cmd, m.execFinished(action.Name))
+	return m.start(action.Name, action.Run, action.BuildSelectedCmd(m.Repo, change))
 }
 
 // parseStashEntries remains available for display-oriented callers and tests.
