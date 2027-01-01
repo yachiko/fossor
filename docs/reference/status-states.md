@@ -33,8 +33,9 @@ The scan counts as complete only when no row is waiting for such a follow-up.
 
 While a `remote error` row is selected on the main screen, the message line of the status bar shows why its latest pull or fetch failed, e.g. `api: Could not resolve host: example.org`.
 
-- The reason is the one line of Git's output that explains the failure best. Labels such as `fatal:` are removed, and credentials in URLs are replaced with `***`.
+- The reason is the one line of Git's output that explains the failure best. Labels such as `fatal:` are removed, and credentials, such as those in URLs, are replaced with `***`.
 - A newer failure replaces the reason; a successful pull or fetch removes it together with the state.
+- The 30-second auto-refresh of the selected row counts as a fetch here: it sets or clears the state and its reason without showing a message. With `--no-fetch` it still fetches, but leaves the state alone.
 - Operation results and other temporary messages hide the reason until they clear.
 - While a scan is running, its progress comes first and the reason follows on the same line, cut with `…` if the terminal is too narrow for both.
 - After a pull or fetch failed in the manage view, the main screen shows only `remote operation failed (no reason given)`. Press `f` on the main screen to see the reason.

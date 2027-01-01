@@ -83,10 +83,11 @@ A user action can overtake the remote result of its repository. `internal/ui/rec
 
 - Discovery: fan-out goroutines + buffered channel.
 - Fetch and pull operations sharing a resolved common Git directory are serialized by `OperationCoordinator`; local checkout operations remain independent.
-- Background refresh: a 30-second `tea.Tick` posts `RefreshTickMsg`; only the main screen acts on it, and only for the selected repo.
+- Background refresh: a 30-second `tea.Tick` posts `RefreshTickMsg`; only the main screen acts on it, and only for the selected repo. Its fetch outcome updates the row's remote error state in the same revision order as every other fetch, except with `--no-fetch`.
 - All `git` calls go through `exec.CommandContext` so they respect cancellation when the app shuts down.
 - Background `git` runs without a controlling terminal (its own session on Linux/macOS) and with `GIT_TERMINAL_PROMPT=0`, so credential and SSH passphrase prompts fail instead of drawing over the TUI; SSH agents and credential helpers still work. Interactive handoffs (`tea.ExecProcess`) keep the terminal.
 - Remote work nobody explicitly asked for — discovery fetches, auto-refresh fetches, the remote default-branch query — is bounded by a 2-minute timeout and then reported as a remote error. User-initiated fetch, pull and push are not time-limited.
+- Errors of captured child processes pass through `git.RedactCredentials` when they are created, so call sites can display or log them. They still unwrap to the exit or context error.
 - Status reads use `--no-optional-locks`, so they never take `index.lock` from a Git command the user is running elsewhere.
 
 ## Stale Lock Recovery

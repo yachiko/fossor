@@ -101,9 +101,9 @@ func runGitRawOnce(ctx context.Context, path string, args ...string) (string, er
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return stdout.String(), fmt.Errorf("git %s timed out: %w", args[0], ctx.Err())
+			return stdout.String(), newCommandError("git "+args[0]+" timed out", ctx.Err())
 		}
-		return stdout.String(), fmt.Errorf("%s: %w", strings.TrimSpace(stderr.String()), err)
+		return stdout.String(), newCommandError(strings.TrimSpace(stderr.String()), err)
 	}
 	return stdout.String(), nil
 }
@@ -211,7 +211,8 @@ func tryClearStaleLocks(ctx context.Context, repoPath string) ([]string, error) 
 
 // debugLog appends a line to ~/.cache/fossor/debug.log when FOSSOR_DEBUG=1.
 // Stays silent (and never errors out the caller) when the env var is unset or
-// the cache dir is unwritable — diagnostics are best-effort.
+// the cache dir is unwritable — diagnostics are best-effort. Credentials are
+// redacted, because debug logs get attached to bug reports.
 func debugLog(format string, args ...any) {
 	if os.Getenv("FOSSOR_DEBUG") != "1" {
 		return
@@ -229,7 +230,7 @@ func debugLog(format string, args ...any) {
 		return
 	}
 	defer func() { _ = f.Close() }()
-	_, _ = fmt.Fprintf(f, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
+	_, _ = fmt.Fprintf(f, "%s %s\n", time.Now().Format(time.RFC3339), RedactCredentials(fmt.Sprintf(format, args...)))
 }
 
 // lockHasHolder uses lsof (if available) to check whether any process holds
@@ -763,7 +764,7 @@ func (g *ExecGit) RunShellCommand(ctx context.Context, dir string, name string, 
 	cmd.Stderr = &stderr
 
 	if err := cmd.Run(); err != nil {
-		return "", fmt.Errorf("%s: %w", strings.TrimSpace(stderr.String()), err)
+		return "", newCommandError(strings.TrimSpace(stderr.String()), err)
 	}
 	return strings.TrimSpace(stdout.String()), nil
 }

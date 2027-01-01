@@ -134,8 +134,20 @@ func (a *App) applyOutcome(path string, outcome remoteOutcome, failed bool, err 
 // background refresh.
 func (a *App) handleRepoUpdated(msg common.RepoUpdatedMsg) tea.Cmd {
 	path := msg.Repo.Path
-	if msg.Source == common.RepoUpdateUserAction {
+	userAction := msg.Source == common.RepoUpdateUserAction
+	if userAction {
 		a.userUpdateDiscovery[path] = a.discoveryGeneration
+	} else if msg.Revision > 0 {
+		// The row already reflects an operation that ran after this auto-refresh,
+		// with a status that was read after that operation.
+		if msg.Revision < a.remoteOutcomes[path].revision {
+			return nil
+		}
+		// --no-fetch rows do not claim to know the remote, so a remote that
+		// nobody asked to contact must not turn them into errors.
+		if a.noFetch {
+			msg.Verified, msg.RemoteError = false, false
+		}
 	}
 	a.rowUpdatedAt[path] = time.Now()
 	// The update was read locally, possibly before discovery confirmed the
@@ -149,7 +161,7 @@ func (a *App) handleRepoUpdated(msg common.RepoUpdatedMsg) tea.Cmd {
 
 	var finishCmd tea.Cmd
 	if msg.Verified || msg.RemoteError {
-		outcome := remoteOutcome{revision: msg.Revision, user: true}
+		outcome := remoteOutcome{revision: msg.Revision, user: userAction}
 		if outcome.revision == 0 {
 			outcome.revision = a.coordinator.Revision(repo.CoordinatorKey())
 		}
