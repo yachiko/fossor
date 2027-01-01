@@ -589,45 +589,20 @@ func sendCheckout(ctx context.Context, ch chan<- checkout, c checkout) bool {
 	}
 }
 
-// findRepos passes each worktree candidate physically within root to yield
-// as soon as it is found. It inspects only the filesystem: a .git directory or
-// pointer file marks a candidate. It returns false if yield or ctx stopped it.
+// findRepos passes each worktree candidate within root to yield as soon as it is
+// found. It inspects only the filesystem: a .git directory or pointer file marks a
+// candidate. It returns false if yield or ctx stopped it.
+//
+// Root may be a symbolic link, because the caller chose it; candidates are then
+// named by their path through the link. Links below root are not followed: they can
+// lead out of the tree or back into it.
 //
 // A recursive walk does not look inside the repositories it finds, so their
 // working trees are never read. Only root is exempt: the caller pointed at it, so
 // its subdirectories are walked even if it is a repository itself.
 func findRepos(ctx context.Context, root string, recursive bool, timing *scanTiming, yield func(string) bool) bool {
 	if recursive {
-		stopped := false
-		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
-			if err != nil {
-				return nil
-			}
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			timing.visited(d.IsDir())
-			if !d.IsDir() {
-				return nil
-			}
-			if path != root && d.Name() == ".git" {
-				return filepath.SkipDir
-			}
-			// WalkDir reads a directory only after this callback accepts it.
-			info, err := os.Lstat(filepath.Join(path, ".git"))
-			if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
-				return nil
-			}
-			if !yield(path) {
-				stopped = true
-				return filepath.SkipAll
-			}
-			if path != root {
-				return filepath.SkipDir
-			}
-			return nil
-		})
-		return !stopped && ctx.Err() == nil
+		return findReposRecursively(ctx, root, timing, yield)
 	}
 
 	entries, err := os.ReadDir(root)
@@ -644,6 +619,57 @@ func findRepos(ctx context.Context, root string, recursive bool, timing *scanTim
 			if !yield(filepath.Join(root, e.Name())) {
 				return false
 			}
+		}
+	}
+	return ctx.Err() == nil
+}
+
+func findReposRecursively(ctx context.Context, root string, timing *scanTiming, yield func(string) bool) bool {
+	isCandidate := func(dir string) bool {
+		info, err := os.Lstat(filepath.Join(dir, ".git"))
+		return err == nil && (info.IsDir() || info.Mode().IsRegular())
+	}
+	stopped := false
+	visit := func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		timing.visited(d.IsDir())
+		if !d.IsDir() {
+			return nil
+		}
+		if d.Name() == ".git" {
+			return filepath.SkipDir
+		}
+		// WalkDir reads a directory only after this callback accepts it.
+		if !isCandidate(path) {
+			return nil
+		}
+		if !yield(path) {
+			stopped = true
+			return filepath.SkipAll
+		}
+		return filepath.SkipDir
+	}
+
+	// WalkDir does not descend into a root that is a link, but ReadDir follows it, so
+	// root is handled here and only its subdirectories are left to WalkDir.
+	timing.visited(true)
+	if ctx.Err() != nil || isCandidate(root) && !yield(root) {
+		return false
+	}
+	entries, _ := os.ReadDir(root)
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			timing.visited(false)
+			continue
+		}
+		_ = filepath.WalkDir(filepath.Join(root, entry.Name()), visit)
+		if stopped || ctx.Err() != nil {
+			return false
 		}
 	}
 	return ctx.Err() == nil

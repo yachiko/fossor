@@ -281,8 +281,13 @@ func makeDirs(t *testing.T, root string, dirs ...string) {
 // slash-separated paths relative to root.
 func expectRecursiveCandidates(t *testing.T, root string, want ...string) {
 	t.Helper()
+	expectCandidates(t, root, true, want...)
+}
+
+func expectCandidates(t *testing.T, root string, recursive bool, want ...string) {
+	t.Helper()
 	var got []string
-	if !findRepos(context.Background(), root, true, nil, func(path string) bool {
+	if !findRepos(context.Background(), root, recursive, nil, func(path string) bool {
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			t.Fatal(err)
@@ -358,6 +363,32 @@ func TestFindReposRecursiveIgnoresSymlinks(t *testing.T) {
 	}
 	// A symlinked .git marks no candidate, so the walk continues below it.
 	expectRecursiveCandidates(t, root, "real", "symlinked-git/inner")
+}
+
+func TestFindReposFollowsSymlinkedRootOnly(t *testing.T) {
+	parent := t.TempDir()
+	real, link := filepath.Join(parent, "real"), filepath.Join(parent, "link")
+	makeDirs(t, parent, "outside/.git", "real/app/.git", "real/group/deep/.git", "real/group/plain")
+	for from, to := range map[string]string{
+		link:                                   real,
+		filepath.Join(parent, "indirect"):      link,
+		filepath.Join(real, "to-outside"):      filepath.Join(parent, "outside"),
+		filepath.Join(real, "loop"):            real,
+		filepath.Join(real, "group", "loop"):   link,
+		filepath.Join(real, "group", "broken"): filepath.Join(parent, "missing"),
+	} {
+		if err := os.Symlink(to, from); err != nil {
+			t.Skip(err)
+		}
+	}
+	for _, root := range []string{real, link, filepath.Join(parent, "indirect")} {
+		expectRecursiveCandidates(t, root, "app", "group/deep")
+		expectCandidates(t, root, false, "app")
+	}
+
+	// A root that is a repository is listed and searched, also through a link.
+	makeDirs(t, real, ".git")
+	expectRecursiveCandidates(t, link, ".", "app", "group/deep")
 }
 
 func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
