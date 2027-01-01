@@ -4,6 +4,7 @@ import (
 	"context"
 	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 )
 
@@ -87,5 +88,36 @@ func TestOperationCoordinatorReleaseIsIdempotent(t *testing.T) {
 		t.Fatalf("second Acquire() ran=%v err=%v", ran, err)
 	} else {
 		nextRelease()
+	}
+}
+
+// A superseded low-priority caller reports the key's revision. Reading it must
+// not race with the operations that advance it.
+func TestOperationCoordinatorSupersededRevisionIsRaceFree(t *testing.T) {
+	c := NewOperationCoordinator()
+	ctx := context.Background()
+	var wg sync.WaitGroup
+	var superseded atomic.Int64
+	for i := range 16 {
+		high := i%2 == 0
+		wg.Go(func() {
+			for range 500 {
+				_, ran, err := c.Run(ctx, "/repo", high, func(context.Context) error {
+					runtime.Gosched()
+					return nil
+				})
+				if err != nil {
+					t.Errorf("Run() error = %v", err)
+					return
+				}
+				if !ran {
+					superseded.Add(1)
+				}
+			}
+		})
+	}
+	wg.Wait()
+	if superseded.Load() == 0 {
+		t.Skip("no low-priority operation was superseded; the racy path was not exercised")
 	}
 }
