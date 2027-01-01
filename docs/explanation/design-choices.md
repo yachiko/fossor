@@ -24,10 +24,10 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 
 ## Interactive Commands Suspend the TUI
 
-**Choice**: `C` (commit via editor), `B` (rebase -i), and merge-conflict states call `tea.ExecProcess` to release the terminal to `git`, then resume.
+**Choice**: Commands that may need the terminal call `tea.ExecProcess` to release it to `git`, then resume. These are the ones that talk to a remote, create a commit or open an editor. All other actions run in the background with their output captured; see [Running actions](architecture.md#running-actions).
 
 - Pros: Users get the full git interactive experience (`git commit -v`, `git rebase -i` with their preferred editor, conflict markers visible in the working tree).
-- Cons: The TUI flickers off and back on. Bubble Tea has to redraw from scratch.
+- Cons: The TUI flickers off and back on. Bubble Tea has to redraw from scratch. What `git` printed is gone after that, apart from the errors of merge, rebase and cherry-pick.
 - Rejected: Embedding an editor or conflict resolver in the TUI — too much surface to maintain, and worse than the user's editor.
 
 ## Inline Commit Editor

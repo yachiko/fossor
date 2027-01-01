@@ -43,6 +43,20 @@ FOSSOR_DEBUG=1 fossor ~/code
 
 Each removed lock is appended to `~/.cache/fossor/debug.log` with the repo path, lock file, and age at removal. Scans, skipped locks, and lock errors are not logged.
 
+## An Action Failed
+
+The result line of the manage view shows what `git` said, up to 4 lines; `(+N lines)` means there was more. To read all of it, run the command in the repo yourself.
+
+When it says only `exit status N`, the action had the terminal and `git` printed the reason there. This applies to pull, push, fetch, submodule update, commit and `rebase -i`.
+
+Discarding a rename that is already staged fails with `pathspec … did not match any file(s) known to git`. Unstage it first (`I`), then delete the new file (`X`) and discard the deletion of the old one (`x`).
+
+## The Status Bar Keeps Saying `running …`
+
+The action is still running, usually because of a hook or a filter such as Git LFS, or because a pull is waiting for a background fetch of the same repository. Keys for other actions are ignored until it ends. You can leave the manage view: a local action continues, and a waiting pull is cancelled. Each local `git` command is stopped after 10 minutes, and quitting Fossor stops it immediately, which can leave the change half applied.
+
+Local actions cannot prompt. If switching a branch downloads content that needs credentials, as with Git LFS or a partial clone, set up a credential helper or SSH agent, or run the command in a terminal.
+
 ## `fossor: command not found` After `go install`
 
 `go install` puts binaries in `$(go env GOBIN)`, which defaults to `~/go/bin`. Ensure that directory is on your `PATH`:
@@ -70,7 +84,7 @@ go install github.com/yachiko/fossor@v0.1.2
 
 ## The Manage View Action Suspended the TUI and Didn't Come Back
 
-This happens when Fossor hands off to `git` for an interactive command (`C`, `B`, merge conflicts). Either:
+This happens when Fossor hands off to `git` for a command that may need the terminal (remotes, commits, merge, rebase). Either:
 
 - The git command is still waiting for your input — finish or abort it.
 - `$EDITOR` is misconfigured. Try `EDITOR=vi fossor ~/code` and retry.

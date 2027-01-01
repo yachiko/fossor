@@ -18,6 +18,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Opening a large diff no longer freezes the manage view: diffs are coloured in the background.
 - Moving to another file or stash stops the `git` process that was still producing the previous diff.
 - Dropping or popping a stash in the Stash tab always acts on the selected stash. Fossor addressed it by its position, `stash@{n}`, so a stash pushed, popped or dropped elsewhere in the meantime could make it drop or apply a different stash than the one named in the prompt. If the stash is gone, nothing is changed and the list reloads. The reason a pop or drop failed is now shown in the Stash tab.
+- A failed action in the manage view shows git's message, up to 4 lines, instead of `exit status 1`: for all local actions and for merge, rebase and cherry-pick. Failures in the Branches tab, which were visible only in the Status tab, are now shown there too. Line breaks in the message are no longer replaced with `?`.
+- The hint that `L` checks lock files now appears when an action fails because of a lock file.
+- Discarding a rename is one action that stops at the first step that fails. Discarding a staged rename, which git refuses, used to be reported as done.
+- Loading a diff no longer updates the index, whose lock could make an action running at the same time fail.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
@@ -34,6 +38,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Lock files are no longer removed automatically.** Fossor used to delete `.git/*.lock` files older than 5 seconds whenever a git command reported a lock error, then retry it, which could delete a lock that a running git process still relied on. A lock error is now reported as is. To remove a leftover lock, press `L` in the Status tab of the manage view: it looks for lock files, shows their age and whether a process has them open, and removes them only after confirmation.
 - Discovery parallelism is no longer a flat 50. It now scales with the machine (`4×NumCPU`, floored at 8, capped at 16). On directories with hundreds of repos this reduces peak file-descriptor pressure on macOS (default `ulimit -n` of 256) without measurably hurting throughput.
 - CodeQL workflow (`security-and-quality` query pack) running on push, PR, and a weekly schedule.
+- Local actions in the manage view (stage, unstage, discard, delete, stash, reset, switch, and the Branches tab operations) run without leaving the TUI, so the screen no longer flashes. While one runs, the status bar says so and other actions are ignored. Closing the view does not stop it; quitting does.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.
