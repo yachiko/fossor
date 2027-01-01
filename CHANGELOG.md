@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The status bar no longer shows the discovery spinner as garbage such as `?[38;2;137;179;250m⣾ ?[0m`, and the spinner now keeps animating between discovery results.
 - Typing a branch name in the Branches tab (`n` / `r`) no longer triggers global shortcuts: `q` and digits are entered into the field, `Esc` cancels the input instead of leaving the manage view, and `Tab` / `Ctrl+R` no longer switch tabs or reload.
 - The status bar always stays two lines tall: it shows only the first line of a multi-line git error and cuts messages and key help that are too long for the terminal with `…`, so long errors no longer push the top of the screen out of view.
+- Status messages keep their full display time: an older message's timer no longer clears a newer one, and scan progress no longer overwrites operation results and errors. Progress reappears once the message expires.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

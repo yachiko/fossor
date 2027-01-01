@@ -83,8 +83,9 @@ type Model struct {
 	filterMode   FilterMode
 	width        int
 	height       int
-	statusMsg    string
-	inProgress   bool   // statusMsg describes running work; show the spinner
+	statusMsg    string // transient message; hides progressMsg while set
+	statusSeq    uint64 // sequence number of statusMsg
+	progressMsg  string // running discovery work, shown with the spinner
 	spinner      string // current rendered spinner frame
 	verification map[string]VerificationState
 	collapsed    map[string]bool
@@ -156,17 +157,25 @@ func (m *Model) SetSize(w, h int) {
 	m.height = h
 }
 
-// SetStatus shows a plain status message without a spinner.
-func (m *Model) SetStatus(msg string) {
+// SetStatus shows a transient message, without a spinner, on top of any
+// progress. seq identifies the message to ClearStatus.
+func (m *Model) SetStatus(msg string, seq uint64) {
 	m.statusMsg = msg
-	m.inProgress = false
+	m.statusSeq = seq
 }
 
-// SetProgress shows a status message with the spinner in front of it until the
-// next SetStatus.
+// ClearStatus removes the transient message shown with seq and uncovers the
+// progress. It does nothing if another message has replaced it.
+func (m *Model) ClearStatus(seq uint64) {
+	if seq == m.statusSeq {
+		m.statusMsg = ""
+	}
+}
+
+// SetProgress sets the progress text shown with the spinner whenever there is
+// no transient message. An empty msg ends the progress.
 func (m *Model) SetProgress(msg string) {
-	m.statusMsg = msg
-	m.inProgress = true
+	m.progressMsg = msg
 }
 
 // SetSpinner stores the rendered spinner frame shown by progress messages.

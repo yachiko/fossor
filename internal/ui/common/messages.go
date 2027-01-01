@@ -58,8 +58,11 @@ type BulkOperationTickMsg struct {
 	Done     bool // true when this is the last operation in the batch
 }
 
-// StatusClearMsg clears the status bar message after a delay.
-type StatusClearMsg struct{}
+// StatusClearMsg clears the status message it was scheduled for after a delay.
+// It has no effect on a screen that shows another message by then.
+type StatusClearMsg struct {
+	Seq uint64 // sequence number the message was shown with
+}
 
 // SwitchToManageMsg requests navigation to the manage screen.
 type SwitchToManageMsg struct {
