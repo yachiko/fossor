@@ -110,6 +110,7 @@ type Model struct {
 	branchInputMode   bool   // true when entering new branch name or rename
 	branchInputAction string // "create" or "rename"
 	branchInputTarget string // branch to rename, whatever is selected by then
+	branchInputNote   string // why enter did nothing, until the next key
 	branchInput       textinput.Model
 	branchesErr       error
 

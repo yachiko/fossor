@@ -92,6 +92,9 @@ func (m *Model) tabResult(chrome int) string {
 // statusText is the message of the status bar. That line is always there, so
 // announcing a short action does not make the layout jump.
 func (m *Model) statusText() string {
+	if m.branchInputMode && m.branchInputNote != "" {
+		return m.branchInputNote
+	}
 	if m.running == "" {
 		return m.statusMsg
 	}

@@ -30,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Renaming a branch (`r` in the Branches tab) always renames the branch the input was opened for. If the list reloaded in a different order while the name was being typed, another branch was renamed. The selection now also stays on its branch when the list reloads. If the branch to rename or force-delete is gone by the time of the answer, nothing runs and a message says so.
 - The cursor of the branch-name input blinks, `Ctrl+V` pastes into it, and pasting several lines enters only the first instead of joining them.
 - While a branch name is being typed, the help line shows the keys of the input (`enter`, `esc`) instead of those of the Branches tab, which do not work then.
+- `Enter` on an empty branch name, or on an unchanged one when renaming, says why nothing happens and keeps the input open. An unchanged name was passed to git, which reported success.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

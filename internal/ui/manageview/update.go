@@ -3,7 +3,6 @@ package manageview
 import (
 	"context"
 	"errors"
-	"os/exec"
 	"reflect"
 	"slices"
 	"strings"
@@ -529,6 +528,7 @@ func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
 		return cmd
 	}
 
+	m.branchInputNote = ""
 	switch kmsg.String() {
 	case "esc":
 		m.branchInputMode = false
@@ -536,30 +536,29 @@ func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
 		return nil
 	case "enter":
 		name := strings.TrimSpace(m.branchInput.Value())
-		if name == "" {
+		rename := m.branchInputAction == "rename"
+		switch {
+		case name == "":
+			m.branchInputNote = "type a branch name first"
+			return nil
+		case rename && name == m.branchInputTarget:
+			m.branchInputNote = "the branch is already called " + name
 			return nil
 		}
 		m.branchInputMode = false
 		m.branchInput.Blur()
 
-		var cmd *exec.Cmd
-		var action string
-		if m.branchInputAction == "create" {
-			cmd = gitRefCmd(m.Repo.Path, []string{"branch"}, name)
-			action = "create branch " + name
-		} else if m.branchInputAction == "rename" {
-			old := m.branchInputTarget
-			if m.branchGone(old, "rename") {
-				return nil
-			}
-			// `--` separator: both old and new names are user-typed.
-			cmd = git.Command(m.Repo.Path, "branch", "-m", "--", old, name)
-			action = "rename " + old + " → " + name
+		if !rename {
+			cmd := gitRefCmd(m.Repo.Path, []string{"branch"}, name)
+			return m.start("create branch "+name, editBranchRun, cmd)
 		}
-		if cmd != nil {
-			return m.start(action, editBranchRun, cmd)
+		old := m.branchInputTarget
+		if m.branchGone(old, "rename") {
+			return nil
 		}
-		return nil
+		// `--` separator: both old and new names are user-typed.
+		cmd := git.Command(m.Repo.Path, "branch", "-m", "--", old, name)
+		return m.start("rename "+old+" → "+name, editBranchRun, cmd)
 	}
 	var c tea.Cmd
 	m.branchInput, c = m.branchInput.Update(msg)
