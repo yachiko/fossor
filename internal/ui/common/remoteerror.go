@@ -19,8 +19,6 @@ const unexplainedRemoteError = "remote operation failed (no reason given)"
 const maxReasonWidth = 400
 
 var (
-	// urlUserinfo matches the credentials of a URL up to the last @ before its path.
-	urlUserinfo = regexp.MustCompile(`([A-Za-z][A-Za-z0-9+.-]*://)[^\s/]*@`)
 	// processStatus is what wrapping an exec or context error appends to git's stderr.
 	processStatus = regexp.MustCompile(`(?:(?:^|:)\s*(?:exit status \d+|signal: [a-z ]+|context deadline exceeded))+$`)
 	// messageLabel is a prefix naming the source or severity of a line.
@@ -53,8 +51,8 @@ const (
 
 // RemoteErrorReason reduces the error of a fetch or pull to the one line that
 // explains it best, without labels such as "fatal:" and safe for display:
-// credentials in URLs are redacted and control characters neutralised. The
-// result is never empty.
+// credentials are redacted and control characters neutralised. The result is
+// never empty.
 func RemoteErrorReason(err error) string {
 	if err == nil {
 		return unexplainedRemoteError
@@ -67,7 +65,7 @@ func RemoteErrorReason(err error) string {
 	}
 
 	// Redact first, while URLs are still in one piece.
-	text := urlUserinfo.ReplaceAllString(err.Error(), "${1}***@")
+	text := git.RedactCredentials(err.Error())
 	text = processStatus.ReplaceAllString(strings.TrimSpace(text), "")
 	best, bestRank := "", rankNone
 	for _, line := range strings.FieldsFunc(text, func(r rune) bool { return r == '\n' || r == '\r' }) {

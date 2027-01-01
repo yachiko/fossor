@@ -249,7 +249,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case common.OperationResultMsg:
 		status := msg.Op + " " + msg.RepoName
 		if msg.Err != nil {
-			status += ": " + msg.Err.Error()
+			// Errors of git are redacted already; this covers any other source.
+			status += ": " + git.RedactCredentials(msg.Err.Error())
 		} else {
 			status += ": done"
 		}
