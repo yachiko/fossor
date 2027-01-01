@@ -293,29 +293,13 @@ func (m *Model) loadChanges() tea.Cmd {
 }
 
 func (m *Model) loadDiff(change git.ChangeInfo) tea.Cmd {
+	g, ctx := m.Git, m.ctx
 	repoPath := m.Repo.Path
-	filePath := change.DestinationPath
-	isSubmodule := change.IsSubmodule
 	m.diffRequest++
 	request, session := m.diffRequest, m.sessionID
 	return func() tea.Msg {
-		var diff string
-		if isSubmodule {
-			// Show commit log range for submodule changes
-			cmd := gitPathCmd(repoPath, []string{"diff", "--submodule=log", "HEAD"}, change.Pathspecs()...)
-			out, _ := cmd.Output()
-			diff = string(out)
-		} else {
-			cmd := gitPathCmd(repoPath, []string{"diff", "HEAD"}, change.Pathspecs()...)
-			out, _ := cmd.Output()
-			diff = string(out)
-			if diff == "" {
-				cmd = gitPathCmd(repoPath, []string{"diff", "--no-index", "/dev/null"}, filePath)
-				out, _ = cmd.Output()
-				diff = string(out)
-			}
-		}
-		return diffLoadedMsg{path: filePath, diff: diff, session: session, request: request}
+		diff, err := g.GetFileDiff(ctx, repoPath, change)
+		return diffLoadedMsg{path: change.DestinationPath, diff: diff, err: err, session: session, request: request}
 	}
 }
 

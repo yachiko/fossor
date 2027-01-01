@@ -11,6 +11,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Typing a branch name in the Branches tab (`n` / `r`) no longer triggers global shortcuts: `q` and digits are entered into the field, `Esc` cancels the input instead of leaving the manage view, and `Tab` / `Ctrl+R` no longer switch tabs or reload.
 - Discarding a file's changes (`x`), deleting an untracked file (`X`), dropping a stash (`d` in the Stash tab) and force-deleting a branch (`D` in the Branches tab) now ask for confirmation, as the docs already said for some of them. The prompt names the target, and only `y` runs the action.
 - Git error messages in the manage view (file list, diff, History, Stash and Branches tabs) are stripped of control characters before they reach the terminal, as the last action error already was.
+- The diff panel of the Status tab now shows the content of untracked files, and of files changed before the first commit; both were always empty. A diff that fails shows its error instead of an empty panel.
+- Closing the manage view or quitting now cancels file diffs that are still running instead of leaving their `git diff` processes behind.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
