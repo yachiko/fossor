@@ -153,7 +153,7 @@ func parseBranchRecords(out string) []branchRecord {
 			extra: parts[3],
 			info: BranchInfo{
 				// Not refname:short, which is "heads/x" when a tag x exists.
-				Name:      Sanitize(strings.TrimPrefix(parts[0], localBranches)),
+				Name:      strings.TrimPrefix(parts[0], localBranches),
 				IsCurrent: parts[1] == "*",
 				LastDate:  Sanitize(parts[2]),
 				LastMsg:   Sanitize(parts[4]),

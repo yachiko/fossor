@@ -109,6 +109,8 @@ type StashInfo struct {
 // branch. With a ComparisonError, Ahead, Behind and Merged are unavailable; the
 // rest of the branch list remains usable.
 type BranchInfo struct {
+	// Name is the raw name, like paths in ChangeInfo: it is passed to Git. It may
+	// contain C1 controls and malformed UTF-8, so Sanitize it for display only.
 	Name            string
 	IsCurrent       bool
 	Merged          bool // everything in it is also in the default branch
