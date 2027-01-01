@@ -311,8 +311,10 @@ func (a *App) finishScan() tea.Cmd {
 	a.discoveryDrained = false
 	a.discovering = false
 	a.mainScreen.SetProgress("")
-	a.showMainStatus(fmt.Sprintf("Scan complete: %d repos", a.discovered))
-	return tea.Batch(a.scheduleClearStatus(), a.saveCacheCmd())
+	return tea.Batch(
+		a.showStatus(statusMessage{text: fmt.Sprintf("Scan complete: %d repos", a.discovered), autoClear: true, mainOnly: true}),
+		a.saveCacheCmd(),
+	)
 }
 
 // updateProgress shows the current counts while the scan is running.

@@ -66,6 +66,14 @@ type OperationResultMsg struct {
 	Err      error
 }
 
+// Severity returns the severity the result is displayed with.
+func (m OperationResultMsg) Severity() Severity {
+	if m.Err != nil {
+		return Error
+	}
+	return Info
+}
+
 // BulkOperationTickMsg is sent once for each repo of a bulk operation. Ticks of
 // one batch may be delivered in any order, so the receiver counts them up to
 // Total to find out when the batch is complete.
@@ -96,10 +104,20 @@ type SwitchToMainMsg struct{}
 // QuitMsg requests an application-level shutdown so active background work is canceled.
 type QuitMsg struct{}
 
+// Severity ranks transient status messages. While an Error is within its display
+// time, an Info message waits for it to clear instead of replacing it.
+type Severity int
+
+const (
+	Info  Severity = iota // progress and successful results
+	Error                 // something failed, wholly or partly
+)
+
 // StatusMsg sets a transient status message in the status bar.
 type StatusMsg struct {
 	Text      string
-	AutoClear bool // if true, message auto-clears after a few seconds
+	AutoClear bool     // if true, message auto-clears after a few seconds
+	Severity  Severity // an Error always auto-clears
 }
 
 // RefreshTickMsg triggers a periodic background refresh of visible repos.

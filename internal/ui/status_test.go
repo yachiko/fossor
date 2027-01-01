@@ -215,3 +215,96 @@ func TestStaleClearKeepsManageViewOwnMessage(t *testing.T) {
 	a.Update(clearPull)
 	assertStatus(t, a, "")
 }
+
+// failedPull is an error, as opposed to the informational messages below.
+var failedPull = common.OperationResultMsg{RepoName: "alpha", Op: "pull", Err: errors.New("conflict")}
+
+func TestScanCompleteWaitsForError(t *testing.T) {
+	a := newScanningApp(t)
+	instantStatusClear(t)
+	ch := closedDiscovery()
+	a.Update(common.RepoDiscoveredMsg{Repo: git.RepoInfo{Path: "/alpha", Name: "alpha"}, Path: "/alpha", Ch: ch})
+	a.Update(common.DiscoveryCompleteMsg{LocalDone: true, Ch: ch})
+
+	clearError := mustSchedule(t, a, failedPull)
+	if _, ok := send(a, common.DiscoveryCompleteMsg{Complete: true}); ok {
+		t.Error("a message that is not shown yet scheduled its clear")
+	}
+	assertExactStatus(t, a, "pull alpha: conflict")
+
+	// It then gets a display time of its own.
+	clearScan := mustSchedule(t, a, clearError)
+	assertExactStatus(t, a, "Scan complete: 1 repos")
+	a.Update(clearError)
+	assertExactStatus(t, a, "Scan complete: 1 repos")
+	a.Update(clearScan)
+	assertExactStatus(t, a, "")
+}
+
+func TestErrorReplacesAnyMessage(t *testing.T) {
+	a := newIdleApp(t)
+	clearInfo := mustSchedule(t, a, common.OperationResultMsg{RepoName: "db", Op: "fetch"})
+	clearFirst := mustSchedule(t, a, failedPull)
+	assertExactStatus(t, a, "pull alpha: conflict")
+
+	// The newer error also drops what waited for the older one.
+	a.Update(common.StatusMsg{Text: "waiting", AutoClear: true})
+	clearSecond := mustSchedule(t, a, common.OperationResultMsg{RepoName: "web", Op: "fetch", Err: errors.New("offline")})
+	for _, stale := range []tea.Msg{clearInfo, clearFirst} {
+		if _, ok := send(a, stale); ok {
+			t.Error("a stale clear showed another message")
+		}
+		assertExactStatus(t, a, "fetch web: offline")
+	}
+	a.Update(clearSecond)
+	assertExactStatus(t, a, "")
+}
+
+func TestOnlyLatestMessageWaitsForError(t *testing.T) {
+	a := newIdleApp(t)
+	clearError := mustSchedule(t, a, failedPull)
+	a.Update(common.StatusMsg{Text: "Pulling alpha..."})
+	a.Update(common.OperationResultMsg{RepoName: "alpha", Op: "pull"})
+	assertExactStatus(t, a, "pull alpha: conflict")
+	clearPull := mustSchedule(t, a, clearError)
+	assertExactStatus(t, a, "pull alpha: done")
+	a.Update(clearPull)
+	assertExactStatus(t, a, "")
+}
+
+func TestProgressMessageWaitingForErrorStaysUntilReplaced(t *testing.T) {
+	a := newIdleApp(t)
+	clearError := mustSchedule(t, a, failedPull)
+	a.Update(common.StatusMsg{Text: "Pulling alpha..."})
+	if _, ok := send(a, clearError); ok {
+		t.Error("message without AutoClear scheduled a clear")
+	}
+	assertExactStatus(t, a, "Pulling alpha...")
+	mustSchedule(t, a, common.OperationResultMsg{RepoName: "alpha", Op: "pull"})
+	assertExactStatus(t, a, "pull alpha: done")
+}
+
+// A failed bulk operation is an error too, and an error cannot stay forever.
+func TestErrorSources(t *testing.T) {
+	failedTick := common.BulkOperationTickMsg{Batch: 1, Total: 1, RepoName: "web", Path: "/web", Op: "pull", Err: errors.New("offline")}
+	okTick := common.BulkOperationTickMsg{Batch: 1, Total: 1, RepoName: "web", Path: "/web", Op: "pull"}
+	for _, tc := range []struct {
+		name string
+		msg  tea.Msg
+		held bool
+	}{
+		{"failed bulk", failedTick, true},
+		{"successful bulk", okTick, false},
+		{"error message without auto-clear", common.StatusMsg{Text: "broken", Severity: common.Error}, true},
+		{"plain message", common.StatusMsg{Text: "note", AutoClear: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newIdleApp(t)
+			mustSchedule(t, a, tc.msg)
+			a.Update(common.StatusMsg{Text: "later"})
+			if got := !strings.Contains(statusLine(t, a), "later"); got != tc.held {
+				t.Errorf("status line = %q, later message held back = %v, want %v", statusLine(t, a), got, tc.held)
+			}
+		})
+	}
+}
