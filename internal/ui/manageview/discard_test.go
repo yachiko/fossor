@@ -96,7 +96,7 @@ func TestDiscardRefusalForEveryConflictState(t *testing.T) {
 		m := newConfirmModel(TabStatus)
 		m.SetSize(80, 24)
 		m.changes = []git.ChangeInfo{{Staged: status[0], Unstaged: status[1], DestinationPath: "a.go"}}
-		if cmd := m.Update(runeKey('x')); cmd != nil || m.mode != modeNormal {
+		if m.Update(runeKey('x')); m.running != "" || m.mode != modeNormal {
 			t.Errorf("%s: offered for discarding", status)
 		}
 		if view := m.View(); !strings.Contains(view, conflictRefusal) {

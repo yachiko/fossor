@@ -26,11 +26,11 @@ const conflictRefusal = "conflict: discard would pick one side; resolve and stag
 // askDiscard opens the prompt for the change, or says why it does not apply.
 func (m *Model) askDiscard(c git.ChangeInfo) tea.Cmd {
 	if isUnmerged(c) {
-		m.statusMsg = conflictRefusal
+		m.notify(conflictRefusal)
 		return nil
 	}
 	if m.statusMsg == conflictRefusal {
-		m.statusMsg = ""
+		m.clearMessage()
 	}
 	prompt := discardPrompt(c)
 	prompt.accept = func(m *Model) tea.Cmd {

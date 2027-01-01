@@ -114,9 +114,15 @@ type Model struct {
 	branchInput       textinput.Model
 	branchesErr       error
 
-	width     int
-	height    int
-	statusMsg string
+	width  int
+	height int
+
+	// Status line, see status.go
+	statusMsg      string
+	statusIsOwn    bool // statusMsg comes from the view, not from the application
+	statusSeq      uint64
+	statusTimerDue bool
+	notice         string
 }
 
 // Internal messages
@@ -273,10 +279,6 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) SetSize(w, h int) {
 	m.width = w
 	m.height = h
-}
-
-func (m *Model) SetStatus(msg string) {
-	m.statusMsg = msg
 }
 
 // UpdateRepo replaces the shown state of the repository. The returned command,

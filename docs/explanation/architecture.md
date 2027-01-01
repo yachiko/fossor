@@ -39,7 +39,7 @@ Cross-screen state flows through messages in `internal/ui/common/messages.go`:
 - `RepoUpdatedMsg` — a repo's state changed (post-refresh or post-action).
 - `SwitchToManageMsg` / `SwitchToMainMsg` — screen transitions.
 - `OperationResultMsg` / `BulkOperationTickMsg` — bulk action progress.
-- `StatusMsg` / `StatusClearMsg` / `RefreshTickMsg` — status bar / periodic refresh plumbing.
+- `StatusMsg` / `StatusClearMsg` / `RefreshTickMsg` — status bar / periodic refresh plumbing. The manage view keeps its own status line in `manageview/status.go`: its messages expire after the same 3 seconds, and neither side's timer clears a message of the other.
 
 ## Discovery Pipeline
 

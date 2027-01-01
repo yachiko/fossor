@@ -96,6 +96,9 @@ func (m *Model) statusText() string {
 		return m.branchInputNote
 	}
 	if m.running == "" {
+		if m.statusMsg == "" {
+			return m.notice
+		}
 		return m.statusMsg
 	}
 	const before, after = "running ", "…"

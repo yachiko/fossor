@@ -302,7 +302,7 @@ func TestDiscardRefusesAConflict(t *testing.T) {
 		if c, _ := m.selectedChange(); string([]byte{c.Staged, c.Unstaged}) != status {
 			t.Fatalf("setup made %+v, want %q", c, status)
 		}
-		if cmd := m.Update(runeKey('x')); cmd != nil || m.mode != modeNormal {
+		if m.Update(runeKey('x')); m.running != "" || m.mode != modeNormal {
 			t.Error("a conflict was offered for discarding")
 		}
 		assertShown(t, m.View(), "conflict: ")

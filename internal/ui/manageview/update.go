@@ -14,6 +14,11 @@ import (
 )
 
 func (m *Model) Update(msg tea.Msg) tea.Cmd {
+	cmd := m.update(msg)
+	return tea.Batch(cmd, m.statusTimer())
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch m.mode {
 	case modeConfirm:
 		return m.updateConfirm(msg)
@@ -28,7 +33,17 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 
 // HandleInternalMsg processes internal messages. Returns true if handled.
 func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
+	handled, cmd := m.handleInternalMsg(msg)
+	return handled, tea.Batch(cmd, m.statusTimer())
+}
+
+func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	switch msg := msg.(type) {
+	case statusExpiredMsg:
+		if msg.session == m.sessionID && msg.seq == m.statusSeq {
+			m.clearMessage()
+		}
+		return true, nil
 	case remoteOperationReadyMsg:
 		if msg.session != m.sessionID {
 			msg.release()
@@ -86,7 +101,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.statusMsg = "refresh: " + msg.err.Error()
+			m.notify("refresh: " + msg.err.Error())
 			return true, nil
 		}
 		reload := m.UpdateRepo(msg.repo)
@@ -154,7 +169,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.statusMsg = "remote: " + msg.err.Error()
+			m.notify("remote: " + msg.err.Error())
 			return true, nil
 		}
 		m.remote = msg.remote
@@ -197,7 +212,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil // the view is closing; nothing failed
 		}
 		if msg.err != nil {
-			m.statusMsg = "staged diff: " + msg.err.Error()
+			m.notify("staged diff: " + msg.err.Error())
 			return true, nil
 		}
 		showDiff(&m.commitDiffView, msg.content)
@@ -209,6 +224,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 // refreshAfterAction reloads everything an action may have changed, and drops
 // the results of loads that started before it ended.
 func (m *Model) refreshAfterAction() tea.Cmd {
+	if m.notice == locksFoundNotice {
+		m.notice = "" // it may have been the lock of that action
+	}
 	cmds := []tea.Cmd{m.refreshRepo(), m.refreshStash(), m.loadChanges()}
 	m.commitsRequest++
 	m.branchesRequest++
@@ -611,7 +629,7 @@ func (m *Model) branchGone(name, action string) bool {
 	if m.branchesErr != nil || branchIndex(m.branches, name) >= 0 {
 		return false
 	}
-	m.statusMsg = "branch " + name + " no longer exists: " + action + " cancelled"
+	m.notify("branch " + name + " no longer exists: " + action + " cancelled")
 	return true
 }
 
@@ -688,7 +706,7 @@ func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
 	case "ctrl+d":
 		message := strings.TrimSpace(m.commitInput.Value())
 		if message == "" {
-			m.statusMsg = "commit: empty message"
+			m.notify("commit: empty message")
 			return nil
 		}
 		m.mode = modeNormal
@@ -734,7 +752,7 @@ func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
 		m.mode = modeNormal
 		m.textInput.Blur()
 		if input == "" && action.Key == "k" {
-			m.statusMsg = action.Name + ": input required"
+			m.notify(action.Name + ": input required")
 			return nil
 		}
 		return m.executeAction(action, input)
