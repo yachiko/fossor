@@ -216,6 +216,12 @@ func TestTruncate(t *testing.T) {
 			maxLen: 1,
 			want:   "h",
 		},
+		{
+			name:   "wide characters count as two cells",
+			input:  "目录目录",
+			maxLen: 7,
+			want:   "目录...",
+		},
 	}
 
 	for _, tt := range tests {

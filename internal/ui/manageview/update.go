@@ -3,7 +3,8 @@ package manageview
 import (
 	"context"
 	"errors"
-	"os/exec"
+	"reflect"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -185,11 +186,8 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			m.branches = nil
 			return true, nil
 		}
-		m.branches = msg.branches
+		m.setBranches(msg.branches)
 		m.branchesLoaded = true
-		if m.branchCursor >= len(m.branches) {
-			m.branchCursor = max(0, len(m.branches)-1)
-		}
 		return true, nil
 	case stagedDiffLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stagedDiffRequest) {
@@ -234,15 +232,15 @@ func (m *Model) matchesRequest(session uint64, path string, request, current uin
 }
 
 func (m *Model) updateNormal(msg tea.Msg) tea.Cmd {
-	kmsg, ok := msg.(tea.KeyMsg)
-	if !ok {
-		return nil
-	}
-
 	// An open branch-name input owns the keyboard: route to it before the global
 	// keys and the verified guard, or they would swallow what the user types.
 	if m.branchInputMode {
-		return m.updateBranches(kmsg)
+		return m.updateBranchInput(msg)
+	}
+
+	kmsg, ok := msg.(tea.KeyMsg)
+	if !ok {
+		return nil
 	}
 
 	key := kmsg.String()
@@ -380,7 +378,7 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 	if key == "c" && m.Repo.Changes > 0 {
 		m.mode = modeCommit
 		m.commitInput.Reset()
-		m.commitInput.SetWidth(m.width - 8)
+		m.commitInput.SetWidth(max(m.width-8, 1))
 		m.commitInput.Focus()
 		return m.loadStagedDiff()
 	}
@@ -462,42 +460,6 @@ func (m *Model) updateStash(msg tea.KeyMsg) tea.Cmd {
 
 // Branches tab: navigation + actions
 func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
-	// Branch input mode (create/rename)
-	if m.branchInputMode {
-		switch msg.String() {
-		case "esc":
-			m.branchInputMode = false
-			m.branchInput.Blur()
-			return nil
-		case "enter":
-			name := strings.TrimSpace(m.branchInput.Value())
-			if name == "" {
-				return nil
-			}
-			m.branchInputMode = false
-			m.branchInput.Blur()
-
-			var cmd *exec.Cmd
-			var action string
-			if m.branchInputAction == "create" {
-				cmd = gitRefCmd(m.Repo.Path, []string{"branch"}, name)
-				action = "create branch " + name
-			} else if m.branchInputAction == "rename" && len(m.branches) > 0 {
-				old := m.branches[m.branchCursor].Name
-				// `--` separator: both old and new names are user-typed.
-				cmd = git.Command(m.Repo.Path, "branch", "-m", "--", old, name)
-				action = "rename " + old + " → " + name
-			}
-			if cmd != nil {
-				return m.start(action, editBranchRun, cmd)
-			}
-			return nil
-		}
-		var c tea.Cmd
-		m.branchInput, c = m.branchInput.Update(msg)
-		return c
-	}
-
 	switch msg.String() {
 	case "up":
 		m.moveBranchCursor(-1)
@@ -525,7 +487,8 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		if len(m.branches) > 0 {
 			m.branchInputMode = true
 			m.branchInputAction = "rename"
-			m.branchInput.Placeholder = "New name for " + git.Sanitize(m.branches[m.branchCursor].Name) + "..."
+			m.branchInputTarget = m.branches[m.branchCursor].Name
+			m.branchInput.Placeholder = "New name for " + git.Sanitize(m.branchInputTarget) + "..."
 			m.branchInput.SetValue("")
 			m.branchInput.Focus()
 			return m.branchInput.Cursor.BlinkCmd()
@@ -542,12 +505,114 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		if len(m.branches) > 0 && !m.branches[m.branchCursor].IsCurrent {
 			name := m.branches[m.branchCursor].Name
 			return m.askConfirm(confirmation{verb: "Force-delete branch", target: name, accept: func(m *Model) tea.Cmd {
+				if m.branchGone(name, "force delete") {
+					return nil
+				}
 				cmd := gitRefCmd(m.Repo.Path, []string{"branch", "-D"}, name)
 				return m.start("force delete "+name, editBranchRun, cmd)
 			}})
 		}
 	}
 	return nil
+}
+
+// updateBranchInput handles everything while a branch name is being typed.
+func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
+	if text, ok := pastedText(msg); ok {
+		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(firstLine(text)), Paste: true}
+	}
+	kmsg, ok := msg.(tea.KeyMsg)
+	if !ok {
+		var cmd tea.Cmd
+		m.branchInput, cmd = m.branchInput.Update(msg) // cursor blink
+		return cmd
+	}
+
+	m.branchInputNote = ""
+	switch kmsg.String() {
+	case "esc":
+		m.branchInputMode = false
+		m.branchInput.Blur()
+		return nil
+	case "enter":
+		name := strings.TrimSpace(m.branchInput.Value())
+		rename := m.branchInputAction == "rename"
+		switch {
+		case name == "":
+			m.branchInputNote = "type a branch name first"
+			return nil
+		case rename && name == m.branchInputTarget:
+			m.branchInputNote = "the branch is already called " + name
+			return nil
+		}
+		m.branchInputMode = false
+		m.branchInput.Blur()
+
+		if !rename {
+			cmd := gitRefCmd(m.Repo.Path, []string{"branch"}, name)
+			return m.start("create branch "+name, editBranchRun, cmd)
+		}
+		old := m.branchInputTarget
+		if m.branchGone(old, "rename") {
+			return nil
+		}
+		// `--` separator: both old and new names are user-typed.
+		cmd := git.Command(m.Repo.Path, "branch", "-m", "--", old, name)
+		return m.start("rename "+old+" → "+name, editBranchRun, cmd)
+	}
+	var c tea.Cmd
+	m.branchInput, c = m.branchInput.Update(msg)
+	return c
+}
+
+// pastedText returns the text of a paste. One made by the terminal is a single
+// key message. The answer to ctrl+v, which reads the clipboard, is a private
+// string type of textinput, so it can only be recognised by its kind.
+func pastedText(msg tea.Msg) (string, bool) {
+	if kmsg, ok := msg.(tea.KeyMsg); ok {
+		return string(kmsg.Runes), kmsg.Paste
+	}
+	if v := reflect.ValueOf(msg); v.Kind() == reflect.String {
+		return v.String(), true
+	}
+	return "", false
+}
+
+// firstLine returns the first line of s that is not empty. textinput would join
+// the lines with spaces. It does drop all other control characters.
+func firstLine(s string) string {
+	s = strings.TrimLeft(s, "\r\n")
+	if i := strings.IndexAny(s, "\r\n"); i >= 0 {
+		s = s[:i]
+	}
+	return s
+}
+
+// setBranches replaces the list. The selection stays on its branch when the
+// order changed: branches are sorted by date, so any commit can move them.
+func (m *Model) setBranches(branches []git.BranchInfo) {
+	if m.branchCursor < len(m.branches) {
+		selected := m.branches[m.branchCursor].Name
+		if i := branchIndex(branches, selected); i >= 0 {
+			m.branchCursor = i
+		}
+	}
+	m.branches = branches
+	m.branchCursor = max(0, min(m.branchCursor, len(branches)-1))
+}
+
+func branchIndex(branches []git.BranchInfo, name string) int {
+	return slices.IndexFunc(branches, func(b git.BranchInfo) bool { return b.Name == name })
+}
+
+// branchGone reports whether the branch an input or prompt was opened for has
+// disappeared since, and says so. Without a list, Git has to find out.
+func (m *Model) branchGone(name, action string) bool {
+	if m.branchesErr != nil || branchIndex(m.branches, name) >= 0 {
+		return false
+	}
+	m.statusMsg = "branch " + name + " no longer exists: " + action + " cancelled"
+	return true
 }
 
 func (m *Model) moveBranchCursor(delta int) {

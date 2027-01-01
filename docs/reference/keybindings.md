@@ -84,6 +84,16 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 | `d`            | Safe delete (refuses if unmerged)          |
 | `D`            | Force delete (confirms)                    |
 
+### Branch Name Input
+
+Opened by `n` and `r`. All other keys go into the field, including `q`, `Tab` and digits.
+
+| Key      | Action                                                                    |
+| -------- | ------------------------------------------------------------------------- |
+| `Enter`  | Create the branch, or rename the branch that was selected on opening      |
+| `Esc`    | Cancel                                                                    |
+| `Ctrl+V` | Paste from the clipboard (only the first line, as for any paste)          |
+
 ## Inline Commit Editor
 
 | Key      | Action                                |

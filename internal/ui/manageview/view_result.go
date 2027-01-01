@@ -78,7 +78,7 @@ func (m *Model) resultBlock(room int) string {
 // tabResult is resultBlock for the tabs other than Status, where chrome lines
 // besides the header and status bar are taken. It is "" when there is no room.
 func (m *Model) tabResult(chrome int) string {
-	room := m.height - headerLines - statusBarLines - chrome - minPanelLines
+	room := m.height - headerLines - m.statusBarLines() - chrome - minPanelLines
 	if m.resultTab != m.activeTab || room < 1 {
 		return ""
 	}
@@ -92,6 +92,9 @@ func (m *Model) tabResult(chrome int) string {
 // statusText is the message of the status bar. That line is always there, so
 // announcing a short action does not make the layout jump.
 func (m *Model) statusText() string {
+	if m.branchInputMode && m.branchInputNote != "" {
+		return m.branchInputNote
+	}
 	if m.running == "" {
 		return m.statusMsg
 	}

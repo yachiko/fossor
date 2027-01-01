@@ -27,6 +27,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Branches tab reloads when the repository's default branch changes while the manage view is open. It kept comparing with the previous one.
 - `x` in the manage view can discard a staged rename, a staged deletion and a staged new file. Git refused the first two, and the third was reported as done although nothing had changed.
 - Discarding a deleted or renamed file no longer overwrites an untracked or ignored file or directory that is in its place. Nothing is changed then, and the message names what is in the way.
+- Renaming a branch (`r` in the Branches tab) always renames the branch the input was opened for. If the list reloaded in a different order while the name was being typed, another branch was renamed. The selection now also stays on its branch when the list reloads. If the branch to rename or force-delete is gone by the time of the answer, nothing runs and a message says so.
+- The cursor of the branch-name input blinks, `Ctrl+V` pastes into it, and pasting several lines enters only the first instead of joining them.
+- While a branch name is being typed, the help line shows the keys of the input (`enter`, `esc`) instead of those of the Branches tab, which do not work then.
+- `Enter` on an empty branch name, or on an unchanged one when renaming, says why nothing happens and keeps the input open. An unchanged name was passed to git, which reported success.
+- The manage view no longer crashes when the terminal is narrower than 4 columns, which some report for a moment while starting or being resized. From 80×24 up it is never taller than the terminal; wide characters, the selected branch and a help line that needs two rows used to push its top off the screen.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

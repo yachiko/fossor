@@ -25,7 +25,7 @@ func (m *Model) viewStash() string {
 	if listWidth < 30 {
 		listWidth = 30
 	}
-	diffWidth := m.width - listWidth - 5
+	diffWidth := max(m.width-listWidth-5, 1)
 
 	// Stash entry list (left)
 	var entryList strings.Builder
@@ -84,7 +84,5 @@ func (m *Model) viewStash() string {
 
 	content := renderTwoColumns(entryList.String(), diffPanel.String(), listWidth, diffWidth, height) + "\n"
 
-	return m.renderWithChrome(content, result, []string{
-		"↑↓", "entries", "pgup/dn", "diff", "p", "pop", "d", "drop", "tab", "switch", "esc", "back", "q", "quit",
-	})
+	return m.renderWithChrome(content, result)
 }
