@@ -8,7 +8,6 @@ import (
 
 	"github.com/yachiko/fossor/internal/git"
 	"github.com/yachiko/fossor/internal/ui/common"
-	"github.com/yachiko/fossor/internal/ui/components"
 )
 
 // viewBranches renders the Branches tab as a table.
@@ -119,6 +118,7 @@ func (m *Model) viewBranches() string {
 				disabledStyle.Render(truncate(git.Sanitize(br.LastMsg), colMsg))
 
 			if i == m.branchCursor {
+				row = lipgloss.NewStyle().MaxWidth(m.width).Render(row) // Width would wrap it
 				b.WriteString(lipgloss.NewStyle().Background(common.ColorSurface).Width(m.width).Render(row) + "\n")
 			} else {
 				b.WriteString(row + "\n")
@@ -148,16 +148,12 @@ func (m *Model) viewBranches() string {
 
 	// Pad to bottom
 	lines := strings.Count(b.String(), "\n")
-	target := m.height - headerLines - statusBarLines
+	target := m.height - headerLines - m.statusBarLines()
 	for i := lines; i < target; i++ {
 		b.WriteString("\n")
 	}
 
-	helpPairs := []string{"↑↓", "select", "↵/s", "switch", "n", "new", "r", "rename", "d", "delete", "D", "force del", "tab", "switch tab", "esc", "back", "q", "quit"}
-	if m.branchInputMode {
-		helpPairs = []string{"enter", m.branchInputAction, "esc", "cancel"}
-	}
-	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
+	b.WriteString(m.statusBar())
 
 	return b.String()
 }

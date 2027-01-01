@@ -12,7 +12,7 @@ func (m *Model) viewHistory() string {
 	result := m.tabResult(2 * sepLines)
 	height -= strings.Count(result, "\n")
 
-	m.commitsView.Width = m.width - 4
+	m.commitsView.Width = max(m.width-4, 1)
 	m.commitsView.Height = height
 
 	var content string
@@ -24,7 +24,5 @@ func (m *Model) viewHistory() string {
 		content = m.commitsView.View() + "\n"
 	}
 
-	return m.renderWithChrome(content, result, []string{
-		"↑↓", "scroll", "tab", "switch", "esc", "back", "q", "quit",
-	})
+	return m.renderWithChrome(content, result)
 }

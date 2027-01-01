@@ -1,10 +1,6 @@
 package manageview
 
-import (
-	"strings"
-
-	"github.com/yachiko/fossor/internal/ui/components"
-)
+import "strings"
 
 // viewCommit renders the inline commit message editor with staged diff.
 func (m *Model) viewCommit() string {
@@ -13,7 +9,7 @@ func (m *Model) viewCommit() string {
 
 	b.WriteString(sep + "\n")
 	b.WriteString("  " + catHeaderStyle.Render("Commit message") + "\n")
-	m.commitInput.SetWidth(m.width - 6)
+	m.commitInput.SetWidth(max(m.width-6, 1))
 	for _, line := range strings.Split(m.commitInput.View(), "\n") {
 		b.WriteString("  " + line + "\n")
 	}
@@ -25,7 +21,7 @@ func (m *Model) viewCommit() string {
 	if diffHeight < 3 {
 		diffHeight = 3
 	}
-	m.commitDiffView.Width = m.width - 8
+	m.commitDiffView.Width = max(m.width-8, 1)
 	m.commitDiffView.Height = diffHeight
 
 	stagedFiles := m.stagedFilesList()
@@ -39,13 +35,12 @@ func (m *Model) viewCommit() string {
 
 	// Pad
 	lines := strings.Count(b.String(), "\n")
-	target := m.height - headerLines - statusBarLines
+	target := m.height - headerLines - m.statusBarLines()
 	for i := lines; i < target; i++ {
 		b.WriteString("\n")
 	}
 
-	helpPairs := []string{"ctrl+d", "commit", "pgup/dn", "scroll diff", "esc", "cancel"}
-	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
+	b.WriteString(m.statusBar())
 
 	return b.String()
 }

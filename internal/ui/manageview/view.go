@@ -8,7 +8,6 @@ import (
 
 	"github.com/yachiko/fossor/internal/git"
 	"github.com/yachiko/fossor/internal/ui/common"
-	"github.com/yachiko/fossor/internal/ui/components"
 )
 
 // View is the main entry point — renders shared header then delegates to the active tab.
@@ -84,8 +83,7 @@ func (m *Model) viewStatus() string {
 
 	bottom.WriteString(m.renderActionGrid())
 
-	helpPairs := []string{"↑↓", "files", "pgup/dn", "diff", "x", "discard", "X", "delete", "tab", "switch", "esc", "back", "q", "quit"}
-	bottom.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
+	bottom.WriteString(m.statusBar())
 
 	room := m.height - headerLines - 2*sepLines - 1 - minPanelLines - strings.Count(bottom.String(), "\n")
 	bottomStr := m.resultBlock(room) + bottom.String()
@@ -105,7 +103,7 @@ func (m *Model) viewStatus() string {
 	if fileListWidth < 25 {
 		fileListWidth = 25
 	}
-	diffWidth := m.width - fileListWidth - 5
+	diffWidth := max(m.width-fileListWidth-5, 1)
 
 	// File list panel (left)
 	var fileList strings.Builder

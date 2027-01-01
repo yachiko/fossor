@@ -208,13 +208,15 @@ func fileChangeIndicator(c git.ChangeInfo) string {
 	return s + u
 }
 
-// truncate shortens a string with "..." if it exceeds maxLen.
-func truncate(s string, maxLen int) string {
-	if len([]rune(s)) <= maxLen {
+// truncate shortens a string with "..." if it takes more than width cells, so
+// that it never wraps in a column of that width.
+func truncate(s string, width int) string {
+	s = strings.ReplaceAll(s, "\t", "  ") // the width of a tab is unpredictable
+	if lipgloss.Width(s) <= width {
 		return s
 	}
-	if maxLen <= 3 {
-		return string([]rune(s)[:maxLen])
+	if width <= 3 {
+		return lipgloss.NewStyle().MaxWidth(max(width, 1)).Render(s)
 	}
-	return string([]rune(s)[:maxLen-3]) + "..."
+	return lipgloss.NewStyle().MaxWidth(width-3).Render(s) + "..."
 }

@@ -378,7 +378,7 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 	if key == "c" && m.Repo.Changes > 0 {
 		m.mode = modeCommit
 		m.commitInput.Reset()
-		m.commitInput.SetWidth(m.width - 8)
+		m.commitInput.SetWidth(max(m.width-8, 1))
 		m.commitInput.Focus()
 		return m.loadStagedDiff()
 	}
