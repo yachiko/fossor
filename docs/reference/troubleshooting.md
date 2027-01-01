@@ -29,6 +29,18 @@ FOSSOR_DEBUG=1 fossor ~/code
 
 Recoveries are appended to `~/.cache/fossor/debug.log` with the repo path, lock file, and age at removal. Inspect that file to see what happened.
 
+## A Repo Inside Another Repo Is Not Listed With `-r`
+
+A recursive scan does not look inside the repositories it finds, so clones and linked worktrees located inside another repository are not listed. Run Fossor on the outer repository directly; the directory you pass is always scanned, even if it is a repository:
+
+```bash
+fossor ~/code/app -r
+```
+
+If repos are missing below a directory that isn't a working repository, check it for a leftover `.git` directory or file, which also stops the scan there.
+
+Submodules are never listed. See the [CLI reference](cli.md#recursive-scan) for the exact rules.
+
 ## `fossor: command not found` After `go install`
 
 `go install` puts binaries in `$(go env GOBIN)`, which defaults to `~/go/bin`. Ensure that directory is on your `PATH`:

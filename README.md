@@ -70,7 +70,7 @@ fossor [path] [flags]
 
 **Flags:**
 
-- `-r, --recursive` -- recursively scan for git repositories
+- `-r, --recursive` -- recursively scan for git repositories. Fossor does not look inside the ones it finds, so clones and linked worktrees located inside another repo are not listed (worktrees next to their repo are). If `path` is itself a repo, it is listed and still scanned
 - `--no-fetch` -- skip git fetch during discovery
 - `--no-auto-refresh` -- disable the periodic background refresh of the selected repo
 - `--open-cmd <cmd>` -- command used to open the selected repo (e.g. `code`, `cursor`). When set, the `o` key on the main screen runs `<cmd> <repo-path>`. Falls back to `$FOSSOR_OPEN_CMD` if the flag is empty. Hidden from help when neither is set.

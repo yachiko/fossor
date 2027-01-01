@@ -30,7 +30,7 @@ Do not open a public issue or PR for suspected vulnerabilities.
 
 Fossor is a local TUI that shells out to the `git` binary on behalf of the user. The relevant threat surfaces are:
 
-- **Repository discovery** scans a directory you point it at. Fossor does not follow symlinks outside the requested root.
+- **Repository discovery** scans a directory you point it at. Fossor does not follow symlinks outside the requested root. A recursive scan (`-r`) does not search inside the repositories it finds below that root.
 - **Stale-lock cleanup** removes `.git/*.lock` files older than a threshold *and* not held by any live process (verified via `lsof` when available). It will not delete locks held by a running git process.
 - **Interactive git commands** (commit editor, rebase -i, merge conflict resolution) suspend the TUI and hand the terminal to `git`. Fossor passes through your existing environment — `$EDITOR`, `$GIT_*`, credentials helpers, etc. are honored as configured.
 - **`--open-cmd` / `$FOSSOR_OPEN_CMD`** runs the configured command with the selected repository path as its only argument. Set this to something you trust.

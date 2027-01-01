@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -514,6 +515,52 @@ func TestE2E_Discovery(t *testing.T) {
 	}
 	if len(found) != 3 {
 		t.Errorf("expected exactly 3 repos, found %d: %v", len(found), found)
+	}
+}
+
+func TestE2E_RecursiveDiscoveryStopsAtRepositories(t *testing.T) {
+	root := t.TempDir()
+	source := setupRepo(t)
+	app := filepath.Join(root, "org", "app")
+	gitCmd(t, root, "clone", source, app)
+	gitCmd(t, app, "config", "user.email", "test@test.com")
+	gitCmd(t, app, "config", "user.name", "Test")
+	gitCmd(t, app, "submodule", "add", source, "libs/sub")
+	gitCmd(t, app, "commit", "-m", "add submodule")
+	gitCmd(t, app, "clone", source, filepath.Join(app, "vendor", "clone"))
+	gitCmd(t, app, "worktree", "add", "-b", "inside", filepath.Join(app, ".worktrees", "inside"))
+	gitCmd(t, app, "worktree", "add", "-b", "beside", filepath.Join(root, "org", "beside"))
+
+	for _, tc := range []struct {
+		name, root string
+		want       []string
+	}{
+		{"repositories below the root are not searched", root, []string{"org/app", "org/beside"}},
+		// The submodule is a candidate here, but Git identifies and rejects it.
+		{"a root repository is searched", app, []string{".", ".worktrees/inside", "vendor/clone"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var got []string
+			for result := range git.Discover(context.Background(), git.DiscoveryOptions{
+				RootDir: tc.root, Recursive: true, Git: git.NewExecGit(),
+			}) {
+				if !result.Local {
+					continue
+				}
+				if result.Repo.Error != nil {
+					t.Errorf("%s: %v", result.Path, result.Repo.Error)
+				}
+				rel, err := filepath.Rel(tc.root, result.Path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				got = append(got, filepath.ToSlash(rel))
+			}
+			slices.Sort(got) // status workers finish in any order
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("discovered %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
