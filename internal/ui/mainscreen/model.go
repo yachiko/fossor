@@ -233,6 +233,16 @@ func (m *Model) UpdateRepo(repo git.RepoInfo) {
 	m.rebuild(sel)
 }
 
+// Repo returns the row with the given path, or a zero RepoInfo if there is none.
+func (m *Model) Repo(path string) git.RepoInfo {
+	for _, r := range m.Repos {
+		if r.Path == path {
+			return r
+		}
+	}
+	return git.RepoInfo{}
+}
+
 // HasRepo reports whether the list contains a repo with the given path.
 func (m *Model) HasRepo(path string) bool {
 	return slices.ContainsFunc(m.Repos, func(r git.RepoInfo) bool { return r.Path == path })
