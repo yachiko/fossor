@@ -28,7 +28,7 @@ func (m *Model) viewStash() string {
 	entryList.WriteString(catHeaderStyle.Render(fmt.Sprintf("Stash (%d)", len(m.stashEntries))) + "\n")
 
 	if m.stashErr != nil {
-		entryList.WriteString(errorStyle.Render("  "+m.stashErr.Error()) + "\n")
+		entryList.WriteString(errorStyle.Render("  "+git.Sanitize(m.stashErr.Error())) + "\n")
 	} else if len(m.stashEntries) == 0 {
 		entryList.WriteString(disabledStyle.Render("  (empty)") + "\n")
 	} else {
@@ -71,7 +71,7 @@ func (m *Model) viewStash() string {
 	} else if len(m.stashEntries) == 0 {
 		diffPanel.WriteString(disabledStyle.Render("  (no stash)") + "\n")
 	} else if m.stashDiffErr != nil {
-		diffPanel.WriteString(errorStyle.Render("  "+m.stashDiffErr.Error()) + "\n")
+		diffPanel.WriteString(errorStyle.Render("  "+git.Sanitize(m.stashDiffErr.Error())) + "\n")
 	} else if !m.stashDiffLoaded {
 		diffPanel.WriteString(disabledStyle.Render("  loading...") + "\n")
 	} else {

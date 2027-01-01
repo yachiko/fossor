@@ -270,12 +270,12 @@ func TestGetChangesUsesRenameDestinationPath(t *testing.T) {
 	if len(changes) != 1 || changes[0].Staged != 'R' || changes[0].DestinationPath != "renamed-to.txt" {
 		t.Fatalf("GetChanges() = %#v, want staged rename to renamed-to.txt", changes)
 	}
-	diff, err := g.GetFileDiff(ctx, dir, changes[0].DestinationPath, false)
+	diff, err := g.GetFileDiff(ctx, dir, changes[0])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(diff, "+contents") {
-		t.Errorf("GetFileDiff() = %q, want destination contents", diff)
+	if !strings.Contains(diff, "rename to renamed-to.txt") {
+		t.Errorf("GetFileDiff() = %q, want the rename", diff)
 	}
 }
 
@@ -287,7 +287,7 @@ func TestReadOnlyManageQueries(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "untracked.txt"), []byte("new file\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	diff, err := g.GetFileDiff(ctx, dir, "untracked.txt", false)
+	diff, err := g.GetFileDiff(ctx, dir, ChangeInfo{Staged: '?', Unstaged: '?', DestinationPath: "untracked.txt"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +386,7 @@ func TestGetFileDiffForSubmodule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	diff, err := g.GetFileDiff(ctx, destination, "vendor/source", true)
+	diff, err := g.GetFileDiff(ctx, destination, ChangeInfo{Unstaged: 'M', DestinationPath: "vendor/source", IsSubmodule: true})
 	if err != nil {
 		t.Fatal(err)
 	}

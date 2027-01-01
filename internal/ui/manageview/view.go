@@ -125,7 +125,7 @@ func (m *Model) viewStatus() string {
 	fileList.WriteString(catHeaderStyle.Render(fmt.Sprintf("Changes (%d)", len(m.changes))) + "\n")
 
 	if m.changesErr != nil {
-		fileList.WriteString(errorStyle.Render("  "+m.changesErr.Error()) + "\n" + lockHint(m.changesErr))
+		fileList.WriteString(errorStyle.Render("  "+git.Sanitize(m.changesErr.Error())) + "\n" + lockHint(m.changesErr))
 	} else if len(m.changes) == 0 {
 		fileList.WriteString(disabledStyle.Render("  (clean)") + "\n")
 	} else {
@@ -173,7 +173,7 @@ func (m *Model) viewStatus() string {
 	} else if len(m.changes) == 0 {
 		diffPanel.WriteString(disabledStyle.Render("  (no files)") + "\n")
 	} else if m.diffErr != nil {
-		diffPanel.WriteString(errorStyle.Render("  "+m.diffErr.Error()) + "\n")
+		diffPanel.WriteString(errorStyle.Render("  "+git.Sanitize(m.diffErr.Error())) + "\n")
 	} else if !m.diffLoaded {
 		diffPanel.WriteString(disabledStyle.Render("  loading...") + "\n")
 	} else {

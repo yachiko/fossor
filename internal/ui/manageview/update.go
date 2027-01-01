@@ -1,6 +1,8 @@
 package manageview
 
 import (
+	"context"
+	"errors"
 	"os/exec"
 	"strings"
 
@@ -123,6 +125,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case diffLoadedMsg:
 		if !m.matchesRequest(msg.session, m.Repo.Path, msg.request, m.diffRequest) || msg.path != m.selectedFilePath() {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		m.diffErr = msg.err
 		if msg.err != nil {

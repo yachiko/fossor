@@ -58,7 +58,7 @@ func (g *discoveryTestGit) GetAheadBehind(context.Context, string, string) (int,
 	return 0, 0, nil
 }
 func (g *discoveryTestGit) GetChanges(context.Context, string) ([]ChangeInfo, error) { return nil, nil }
-func (g *discoveryTestGit) GetFileDiff(context.Context, string, string, bool) (string, error) {
+func (g *discoveryTestGit) GetFileDiff(context.Context, string, ChangeInfo) (string, error) {
 	return "", nil
 }
 func (g *discoveryTestGit) GetStagedDiff(context.Context, string) (string, error) { return "", nil }

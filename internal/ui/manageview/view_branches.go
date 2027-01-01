@@ -50,7 +50,7 @@ func (m *Model) viewBranches() string {
 	}
 
 	if m.branchesErr != nil {
-		b.WriteString(errorStyle.Render("  "+m.branchesErr.Error()) + " (ctrl+r to retry)\n")
+		b.WriteString(errorStyle.Render("  "+git.Sanitize(m.branchesErr.Error())) + " (ctrl+r to retry)\n")
 	} else if !m.branchesLoaded {
 		b.WriteString(disabledStyle.Render("  loading...") + "\n")
 	} else if len(m.branches) == 0 {
