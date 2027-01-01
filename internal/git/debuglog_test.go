@@ -11,7 +11,7 @@ import (
 )
 
 // setDebugHome points the debug log below a temporary home directory.
-func setDebugHome(t *testing.T, level string) (logPath string) {
+func setDebugHome(t testing.TB, level string) (logPath string) {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
@@ -20,7 +20,7 @@ func setDebugHome(t *testing.T, level string) (logPath string) {
 	return filepath.Join(home, ".cache", "fossor", "debug.log")
 }
 
-func readLines(t *testing.T, path string) []string {
+func readLines(t testing.TB, path string) []string {
 	t.Helper()
 	data, err := os.ReadFile(path)
 	if err != nil {
