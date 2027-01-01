@@ -38,11 +38,12 @@ func colorizeDiff(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	lines := strings.Split(git.Sanitize(raw), "\n")
+	lines := strings.Split(raw, "\n")
 	var b strings.Builder
 	var oldLine, newLine int
 
 	for _, line := range lines {
+		line = git.Sanitize(line) // per line, because it also replaces line breaks
 		if strings.HasPrefix(line, "diff --git") {
 			parts := strings.SplitN(line, " b/", 2)
 			if len(parts) == 2 {
