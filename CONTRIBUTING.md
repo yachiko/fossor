@@ -7,7 +7,7 @@ Thanks for your interest in improving Fossor. This guide covers what you need to
 | Tool   | Version | Why                                                |
 | ------ | ------- | -------------------------------------------------- |
 | Go     | 1.25+   | Matches `go.mod`.                                  |
-| Git    | 2.20+   | Fossor shells out to `git` for every operation.    |
+| Git    | 2.20+   | Fossor shells out to `git` for every operation. Before 2.41, the Branches tab uses a slower fallback. |
 | Make   | any     | Driver for all common tasks.                       |
 | Bash   | any     | `testdata/setup.sh` and `testdata/reset.sh`.       |
 

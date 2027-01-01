@@ -106,13 +106,12 @@ type StashInfo struct {
 }
 
 // BranchInfo describes a local branch and its relationship to the default
-// branch. A comparison error makes only that comparison unavailable; the rest
-// of the branch list remains usable.
+// branch. With a ComparisonError, Ahead, Behind and Merged are unavailable; the
+// rest of the branch list remains usable.
 type BranchInfo struct {
 	Name            string
 	IsCurrent       bool
-	Merged          bool
-	MergedError     error
+	Merged          bool // everything in it is also in the default branch
 	LastDate        string
 	LastMsg         string
 	Ahead           int

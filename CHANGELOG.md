@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Discarding a rename is one action that stops at the first step that fails. Discarding a staged rename, which git refuses, used to be reported as done.
 - Loading a diff no longer updates the index, whose lock could make an action running at the same time fail.
 - The Merged column of the Branches tab is now right for a branch that is checked out in another worktree. Such a branch was always shown as not merged.
+- The Branches tab shows and acts on a branch by its own name when a tag has the same name. It was listed as `heads/<name>`, which git does not accept for switching or deleting, and a tag named like the default branch was used for the comparison instead of the branch.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
@@ -40,6 +41,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Discovery parallelism is no longer a flat 50. It now scales with the machine (`4×NumCPU`, floored at 8, capped at 16). On directories with hundreds of repos this reduces peak file-descriptor pressure on macOS (default `ulimit -n` of 256) without measurably hurting throughput.
 - CodeQL workflow (`security-and-quality` query pack) running on push, PR, and a weekly schedule.
 - Local actions in the manage view (stage, unstage, discard, delete, stash, reset, switch, and the Branches tab operations) run without leaving the TUI, so the screen no longer flashes. While one runs, the status bar says so and other actions are ignored. Closing the view does not stop it; quitting does.
+- The Branches tab opens and reloads faster, above all with many branches: it starts one `git` process instead of two plus one per branch. Git older than 2.41 needs three, or four the first time.
+- When the default branch exists only on `origin`, the Branches tab compares with `origin`'s copy instead of showing `?`.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.
