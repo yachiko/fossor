@@ -54,6 +54,7 @@ type App struct {
 	manageSession       uint64
 	discoveryGeneration uint64
 	userUpdateDiscovery map[string]uint64
+	statusSeq           uint64 // sequence number of the latest status message
 
 	width  int
 	height int
@@ -64,6 +65,10 @@ const autoRefreshInterval = 30 * time.Second
 
 // cacheSaveDelay coalesces remote refresh results into one cache write.
 const cacheSaveDelay = time.Second
+
+// statusClearDelay is how long an auto-clearing status message stays visible.
+// It is a variable so that tests need not wait for it.
+var statusClearDelay = 3 * time.Second
 
 type cacheSaveMsg struct{}
 
@@ -210,7 +215,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				a.finishLocalScan()
 			}
 			a.discovering = false
-			a.mainScreen.SetStatus(fmt.Sprintf("Scan complete: %d repos", a.discovered))
+			a.mainScreen.SetProgress("")
+			a.showMainStatus(fmt.Sprintf("Scan complete: %d repos", a.discovered))
 			return a, tea.Batch(a.scheduleClearStatus(), a.saveCacheCmd())
 		}
 
@@ -266,10 +272,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			status += ": done"
 		}
-		a.mainScreen.SetStatus(status)
-		if a.manageModel != nil {
-			a.manageModel.SetStatus(status)
-		}
+		a.showStatus(status)
 		return a, a.scheduleClearStatus()
 
 	case common.BulkOperationTickMsg:
@@ -282,7 +285,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Done {
 			status = fmt.Sprintf("Bulk %s complete", msg.Op)
 		}
-		a.mainScreen.SetStatus(status)
+		a.showMainStatus(status)
 		g := a.git
 		path := msg.Path
 		done := msg.Done
@@ -302,22 +305,16 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, refreshCmd
 
 	case common.StatusMsg:
-		a.mainScreen.SetStatus(msg.Text)
-		if a.manageModel != nil {
-			a.manageModel.SetStatus(msg.Text)
-		}
+		a.showStatus(msg.Text)
 		if msg.AutoClear {
 			return a, a.scheduleClearStatus()
 		}
 		return a, nil
 
 	case common.StatusClearMsg:
-		if a.refreshDone < a.refreshTotal {
-			return a, nil
-		}
-		a.mainScreen.SetStatus("")
+		a.mainScreen.ClearStatus(msg.Seq)
 		if a.manageModel != nil {
-			a.manageModel.SetStatus("")
+			a.manageModel.ClearStatus(msg.Seq)
 		}
 		return a, nil
 
@@ -464,9 +461,27 @@ func (a *App) scheduleAutoRefresh() tea.Cmd {
 	})
 }
 
+// showMainStatus shows a transient message on the main screen only.
+func (a *App) showMainStatus(text string) {
+	a.statusSeq++
+	a.mainScreen.SetStatus(text, a.statusSeq)
+}
+
+// showStatus shows a transient message on the main screen and, if it is open,
+// the manage view.
+func (a *App) showStatus(text string) {
+	a.showMainStatus(text)
+	if a.manageModel != nil {
+		a.manageModel.SetStatus(text, a.statusSeq)
+	}
+}
+
+// scheduleClearStatus clears the latest status message after statusClearDelay,
+// unless another message has replaced it by then.
 func (a *App) scheduleClearStatus() tea.Cmd {
-	return tea.Tick(3*time.Second, func(time.Time) tea.Msg {
-		return common.StatusClearMsg{}
+	seq := a.statusSeq
+	return tea.Tick(statusClearDelay, func(time.Time) tea.Msg {
+		return common.StatusClearMsg{Seq: seq}
 	})
 }
 

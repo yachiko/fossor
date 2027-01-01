@@ -86,7 +86,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.statusMsg = "refresh: " + msg.err.Error()
+			m.setOwnStatus("refresh: " + msg.err.Error())
 			return true, nil
 		}
 		m.Repo = msg.repo
@@ -152,7 +152,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.statusMsg = "remote: " + msg.err.Error()
+			m.setOwnStatus("remote: " + msg.err.Error())
 			return true, nil
 		}
 		m.remote = msg.remote
@@ -192,7 +192,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.statusMsg = "staged diff: " + msg.err.Error()
+			m.setOwnStatus("staged diff: " + msg.err.Error())
 			return true, nil
 		}
 		m.commitDiffView.SetContent(colorizeDiff(msg.diff))
@@ -577,7 +577,7 @@ func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
 	case "ctrl+d":
 		message := strings.TrimSpace(m.commitInput.Value())
 		if message == "" {
-			m.statusMsg = "commit: empty message"
+			m.setOwnStatus("commit: empty message")
 			return nil
 		}
 		m.mode = modeNormal
@@ -636,7 +636,7 @@ func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
 		m.mode = modeNormal
 		m.textInput.Blur()
 		if input == "" && action.Key == "k" {
-			m.statusMsg = action.Name + ": input required"
+			m.setOwnStatus(action.Name + ": input required")
 			return nil
 		}
 		return m.executeAction(action, input)

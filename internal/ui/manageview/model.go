@@ -106,6 +106,7 @@ type Model struct {
 	width     int
 	height    int
 	statusMsg string
+	statusSeq uint64 // sequence number of statusMsg; 0 if set by the view itself
 }
 
 // Internal messages
@@ -261,8 +262,25 @@ func (m *Model) SetSize(w, h int) {
 	m.height = h
 }
 
-func (m *Model) SetStatus(msg string) {
+// SetStatus shows a message from the application shell. seq is non-zero and
+// identifies the message to ClearStatus.
+func (m *Model) SetStatus(msg string, seq uint64) {
 	m.statusMsg = msg
+	m.statusSeq = seq
+}
+
+// ClearStatus removes the message shown with seq. It does nothing if another
+// message, including one of the view's own, has replaced it.
+func (m *Model) ClearStatus(seq uint64) {
+	if seq == m.statusSeq {
+		m.statusMsg = ""
+	}
+}
+
+// setOwnStatus shows a message that no clear timer refers to; it stays until
+// the next message replaces it.
+func (m *Model) setOwnStatus(msg string) {
+	m.SetStatus(msg, 0)
 }
 
 func (m *Model) UpdateRepo(repo git.RepoInfo) {
