@@ -25,6 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The Merged column of the Branches tab is now right for a branch that is checked out in another worktree. Such a branch was always shown as not merged.
 - The Branches tab shows and acts on a branch by its own name when a tag has the same name. It was listed as `heads/<name>`, which git does not accept for switching or deleting, and a tag named like the default branch was used for the comparison instead of the branch.
 - The Branches tab reloads when the repository's default branch changes while the manage view is open. It kept comparing with the previous one.
+- `x` in the manage view can discard a staged rename, a staged deletion and a staged new file. Git refused the first two, and the third was reported as done although nothing had changed.
+- Discarding a deleted or renamed file no longer overwrites an untracked or ignored file or directory that is in its place. Nothing is changed then, and the message names what is in the way.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
@@ -44,6 +46,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Local actions in the manage view (stage, unstage, discard, delete, stash, reset, switch, and the Branches tab operations) run without leaving the TUI, so the screen no longer flashes. While one runs, the status bar says so and other actions are ignored. Closing the view does not stop it; quitting does.
 - The Branches tab opens and reloads faster, above all with many branches: it starts one `git` process instead of two plus one per branch. Git older than 2.41 needs three, or four the first time.
 - When the default branch exists only on `origin`, the Branches tab compares with `origin`'s copy instead of showing `?`.
+- **Discarding a file (`x`) now includes its staged changes**: the file is reset to `HEAD` in the index and in the working tree. A file that is new since `HEAD` is deleted, and a rename is undone. The prompt says which of these will happen. Before, only unstaged edits were discarded. Conflicted files are refused, because resetting one would pick a side of the conflict.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.

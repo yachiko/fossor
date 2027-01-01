@@ -49,7 +49,6 @@ func internal(why string) execution { return execution{runsInternally, why} }
 
 // How the actions outside the registry run.
 var (
-	discardRun      = captured("rewrites files of the working tree")
 	deleteFileRun   = captured("removes files of the working tree")
 	stashEntryRun   = captured("changes the working tree and the stash list; stash commits are never signed")
 	switchBranchRun = captured("checks out a local branch")

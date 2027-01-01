@@ -43,7 +43,7 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 | `I`            | Unstage selected file                               |
 | `c`            | Commit (inline editor; `Ctrl+S` to confirm)         |
 | `C`            | Commit via `$EDITOR` (suspends TUI)                 |
-| `x`            | Discard selected file's changes (`git checkout -- <path>`; destructive; confirms) |
+| `x`            | Discard selected file's staged and unstaged changes (reset it to `HEAD`; destructive; confirms) |
 | `X`            | Delete selected untracked file or directory (destructive; confirms) |
 | `U`            | `git submodule update --init`                       |
 | `b`            | Rebase                                              |
@@ -102,13 +102,29 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 These prompt for confirmation before running:
 
 - `Z` (Status tab) — `git reset --hard HEAD~1`
-- `x` (Status tab) — discard the selected file's changes; for a rename, also deletes the new path
+- `x` (Status tab) — reset the selected file to `HEAD`; see [Discarding a File](#discarding-a-file)
 - `X` (Status tab) — delete the selected untracked file or directory
 - `L` (Status tab) — remove the lock files it found; see [troubleshooting](troubleshooting.md#git-reports-that-a-lock-file-exists)
 - `d` (Stash tab) — drop the selected stash
 - `D` (Branches tab) — force-delete the selected branch
 
 The prompt names the affected file, stash, or branch; for several lock files it shows their number. `y` or `Y` runs the action; any other key cancels it, including `q`, `Esc`, `Tab`, and the tab numbers. `Ctrl+C` still quits. A drop prompt stays on its stash when the stash list reloads and the stash moved to another `stash@{n}`; if the stash is gone, the prompt is cancelled.
+
+## Discarding a File
+
+`x` discards both the staged and the unstaged changes of the selected file. Other files are not touched.
+
+| File                                     | Result                                                             |
+| ---------------------------------------- | ------------------------------------------------------------------ |
+| Modified, deleted, type or mode changed  | Restored from `HEAD`                                               |
+| New (staged, or added with `git add -N`) | Unstaged and deleted                                               |
+| Renamed                                  | Old path restored from `HEAD`, new path unstaged and deleted       |
+| Copied                                   | The copy is unstaged and deleted; the original is left as it is    |
+| Conflicted                               | Refused: resolve and stage it, or abort the merge, rebase or cherry-pick |
+| Untracked                                | Ignored; use `X`                                                   |
+| Submodule                                | Ignored                                                            |
+
+In a repository without commits every staged file is new, so `x` deletes it.
 
 ## See Also
 

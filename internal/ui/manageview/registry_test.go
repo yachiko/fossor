@@ -288,7 +288,7 @@ func TestStageSelectedRenameWithLiteralPathspecs(t *testing.T) {
 	}
 }
 
-func TestRestoreUnstagedRenameUsesLiteralEndpoints(t *testing.T) {
+func TestDiscardUnstagedRenameUsesLiteralEndpoints(t *testing.T) {
 	repo := t.TempDir()
 	runGit := func(args ...string) {
 		t.Helper()
@@ -309,11 +309,12 @@ func TestRestoreUnstagedRenameUsesLiteralEndpoints(t *testing.T) {
 	runGit("commit", "-m", "initial")
 	runGit("mv", oldPath, newPath)
 	runGit("reset")
+	runGit("add", "-N", "--", ":(literal)"+newPath)
 
-	change := git.ChangeInfo{SourcePath: oldPath, DestinationPath: newPath}
-	for _, cmd := range restoreChangeCmds(repo, change) {
+	change := git.ChangeInfo{Staged: ' ', Unstaged: 'R', SourcePath: oldPath, DestinationPath: newPath}
+	for _, cmd := range discardCmds(repo, change) {
 		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("restore command %q: %s: %v", cmd.Args, out, err)
+			t.Fatalf("discard command %q: %s: %v", cmd.Args, out, err)
 		}
 	}
 	if _, err := os.Stat(filepath.Join(repo, oldPath)); err != nil {

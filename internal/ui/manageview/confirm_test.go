@@ -18,8 +18,14 @@ import (
 // them, and fails them with err. Any other call panics.
 type fakeStashGit struct {
 	git.Git
-	err   error
-	calls *[][]string
+	err     error
+	calls   *[][]string
+	changes []git.ChangeInfo
+}
+
+// GetChanges is not recorded: it changes nothing.
+func (g fakeStashGit) GetChanges(context.Context, string) ([]git.ChangeInfo, error) {
+	return g.changes, nil
 }
 
 func (g fakeStashGit) record(call ...string) error {
@@ -97,11 +103,11 @@ var confirmCases = []struct {
 	want    [][]string
 }{
 	{"discard", TabStatus, 'x', []git.ChangeInfo{trackedChange}, `Discard changes to "dir/tracked.go"?`,
-		[][]string{{"git", "-C", "/repo", "checkout", "--", ":(literal)dir/tracked.go"}}},
-	{"discard rename", TabStatus, 'x', []git.ChangeInfo{renamedChange}, `Discard rename "old.go → new.go"?`,
+		[][]string{{"git", "-C", "/repo", "checkout", "-q", "--no-recurse-submodules", "HEAD", "--", ":(literal)dir/tracked.go"}}},
+	{"discard rename", TabStatus, 'x', []git.ChangeInfo{renamedChange}, `Undo rename and delete new file "old.go" → "new.go"?`,
 		[][]string{
-			{"git", "-C", "/repo", "checkout", "--", ":(literal)old.go"},
-			{"git", "-C", "/repo", "clean", "-f", "--", ":(literal)new.go"},
+			{"git", "-C", "/repo", "checkout", "-q", "--no-recurse-submodules", "HEAD", "--", ":(literal)old.go"},
+			{"git", "-C", "/repo", "rm", "-q", "-f", "--", ":(literal)new.go"},
 		}},
 	{"delete untracked", TabStatus, 'X', []git.ChangeInfo{untrackedChange}, `Delete untracked "scratch/"?`,
 		[][]string{{"git", "-C", "/repo", "clean", "-d", "-f", "--", ":(literal)scratch/"}}},
@@ -118,6 +124,9 @@ func openConfirm(t *testing.T, tab int, key rune, changes []git.ChangeInfo) *Mod
 	t.Helper()
 	m := newConfirmModel(tab)
 	m.changes = changes
+	fake := m.Git.(fakeStashGit)
+	fake.changes = changes
+	m.Git = fake
 	if cmd := m.Update(runeKey(key)); cmd != nil {
 		t.Fatalf("%q returned a command before confirmation", key)
 	}

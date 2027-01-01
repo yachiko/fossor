@@ -356,15 +356,9 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 		m.diffView, cmd = m.diffView.Update(msg)
 		return cmd
 	case "x":
-		// Restore selected: git checkout -- <path> (tracked, non-submodule files only)
+		// Discard selected: back to HEAD (tracked, non-submodule files only)
 		if c, ok := m.selectedChange(); ok && c.Staged != '?' && !c.IsSubmodule {
-			verb, target := "Discard changes to", c.DestinationPath
-			if c.SourcePath != "" {
-				verb, target = "Discard rename", c.SourcePath+" → "+c.DestinationPath
-			}
-			return m.askConfirm(confirmation{verb: verb, target: target, accept: func(m *Model) tea.Cmd {
-				return m.start("restore "+c.DestinationPath, discardRun, restoreChangeCmds(m.Repo.Path, c)...)
-			}})
+			return m.askDiscard(c)
 		}
 		return nil
 	case "X":
