@@ -104,7 +104,7 @@ func (m *Model) viewBranches() string {
 			}
 
 			mergedStr := ""
-			if br.MergedError != nil {
+			if br.ComparisonError != nil {
 				mergedStr = disabledStyle.Render("?")
 			} else if br.Merged && br.Name != m.Repo.DefaultBranch {
 				mergedStr = lipgloss.NewStyle().Foreground(common.ColorGreen).Render("✓")

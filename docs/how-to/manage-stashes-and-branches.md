@@ -26,7 +26,7 @@ Pop and drop act on the stash you selected, even if another terminal or editor p
 
 ## Switch Branches
 
-Press `4` for the **Branches tab**. You'll see every local branch with ahead/behind counts relative to the default branch and a merged indicator.
+Press `4` for the **Branches tab**. You'll see every local branch with ahead/behind counts relative to the default branch and a merged indicator. If the default branch exists only on `origin`, `origin`'s copy is used; `?` means that there is nothing to compare with.
 
 | Key                  | Action                                     |
 | -------------------- | ------------------------------------------ |

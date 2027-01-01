@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -42,7 +43,11 @@ type Git interface {
 }
 
 // ExecGit implements Git using os/exec.
-type ExecGit struct{}
+type ExecGit struct {
+	// noAheadBehind records that the installed Git is older than 2.41, whose
+	// for-each-ref has no %(ahead-behind). See GetBranches.
+	noAheadBehind atomic.Bool
+}
 
 func NewExecGit() *ExecGit {
 	return &ExecGit{}
@@ -410,59 +415,6 @@ func (g *ExecGit) GetStashes(ctx context.Context, path string) ([]StashInfo, err
 // GetStashDiff returns the diff of the stash with the given commit.
 func (g *ExecGit) GetStashDiff(ctx context.Context, path, commit string) (Diff, error) {
 	return g.runDiff(ctx, path, "stash", "show", "-p", "--", commit)
-}
-
-func (g *ExecGit) GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error) {
-	out, err := g.run(ctx, path, "for-each-ref", "--sort=-committerdate", "--format=%(refname:short)\t%(HEAD)\t%(committerdate:short)\t%(subject)", "refs/heads/")
-	if err != nil {
-		return nil, err
-	}
-
-	// The equals form keeps a poisoned ref name from being parsed as an option.
-	mergedOut, mergedErr := g.run(ctx, path, "branch", "--merged="+defaultBranch)
-	merged := make(map[string]bool)
-	if mergedErr == nil {
-		for _, line := range strings.Split(mergedOut, "\n") {
-			if name := strings.TrimSpace(strings.TrimPrefix(line, "*")); name != "" {
-				merged[name] = true
-			}
-		}
-	}
-
-	var branches []BranchInfo
-	for _, line := range strings.Split(out, "\n") {
-		if line == "" {
-			continue
-		}
-		parts := strings.SplitN(line, "\t", 4)
-		if len(parts) != 4 {
-			continue
-		}
-		branch := BranchInfo{
-			Name:        Sanitize(parts[0]),
-			IsCurrent:   parts[1] == "*",
-			Merged:      merged[parts[0]],
-			MergedError: mergedErr,
-			LastDate:    Sanitize(parts[2]),
-			LastMsg:     Sanitize(parts[3]),
-		}
-		if parts[0] != defaultBranch {
-			comparison, comparisonErr := g.run(ctx, path, "rev-list", "--left-right", "--count", "--end-of-options", defaultBranch+"..."+parts[0])
-			if comparisonErr != nil {
-				branch.ComparisonError = comparisonErr
-			} else if values := strings.Fields(comparison); len(values) == 2 {
-				branch.Behind, comparisonErr = strconv.Atoi(values[0])
-				if comparisonErr == nil {
-					branch.Ahead, comparisonErr = strconv.Atoi(values[1])
-				}
-				branch.ComparisonError = comparisonErr
-			} else {
-				branch.ComparisonError = fmt.Errorf("unexpected rev-list output: %q", comparison)
-			}
-		}
-		branches = append(branches, branch)
-	}
-	return branches, nil
 }
 
 // getSubmodulePaths reads .gitmodules and returns a set of submodule paths.

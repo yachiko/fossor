@@ -355,7 +355,7 @@ func TestReadOnlyManageQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(branches) == 0 || branches[0].MergedError == nil || branches[0].ComparisonError == nil {
+	if len(branches) == 0 || branches[0].Merged || branches[0].ComparisonError == nil {
 		t.Errorf("missing default comparison = %#v, want per-branch errors", branches)
 	}
 }
