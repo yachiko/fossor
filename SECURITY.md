@@ -31,7 +31,7 @@ Do not open a public issue or PR for suspected vulnerabilities.
 Fossor is a local TUI that shells out to the `git` binary on behalf of the user. The relevant threat surfaces are:
 
 - **Repository discovery** scans a directory you point it at. Fossor does not follow symlinks outside the requested root.
-- **Stale-lock cleanup** removes `.git/*.lock` files older than a threshold *and* not held by any live process (verified via `lsof` when available). It will not delete locks held by a running git process.
+- **Lock file removal** happens only when you press `L` in the manage view and confirm the prompt. Fossor never deletes a lock as a side effect of another command. It cannot prove that a lock is abandoned: git can hold a lock without keeping the file open, for example while a commit editor is open, so make sure no git command is running in the repo before you confirm.
 - **Interactive git commands** (commit editor, rebase -i, merge conflict resolution) suspend the TUI and hand the terminal to `git`. Fossor passes through your existing environment — `$EDITOR`, `$GIT_*`, credentials helpers, etc. are honored as configured.
 - **`--open-cmd` / `$FOSSOR_OPEN_CMD`** runs the configured command with the selected repository path as its only argument. Set this to something you trust.
 
@@ -48,7 +48,7 @@ Fossor does not perform authentication. It assumes your git credentials are conf
 - The binary is statically built and shipped with `-s -w` stripped symbols.
 - All git invocations run with `exec.CommandContext` so they respect cancellation when the TUI shuts down.
 - Bulk pull/fetch parallelism is capped at 8 to avoid resource exhaustion when scanning hundreds of repos.
-- Stale-lock removal is gated behind both an mtime threshold and a `lsof` holder check; PRs that tighten this further are welcome.
+- Lock removal requires confirmation. The prompt shows the age of the youngest lock and whether a process has one open, or that this could not be checked (no usable `lsof`). A lock that `lsof` reports as open is never removed, and each lock is re-checked just before removal: one that was replaced or modified since the scan is kept.
 
 ## Verifying a Release
 

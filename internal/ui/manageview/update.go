@@ -52,19 +52,17 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 				m.verifyAfterRefresh = true
 			}
 		}
-		cmds := []tea.Cmd{m.refreshRepo(), m.refreshStash(), m.loadChanges()}
-		reloadCommits, reloadBranches := m.commitsLoaded, m.branchesLoaded
-		m.commitsLoaded, m.branchesLoaded = false, false
-		m.stashDiffLoaded, m.diffLoaded = false, false
-		m.diffView.SetContent("")
-		m.stashDiffView.SetContent("")
-		if reloadCommits && m.activeTab == TabHistory {
-			cmds = append(cmds, m.loadCommits())
+		return true, m.refreshAfterAction()
+	case locksFoundMsg:
+		if m.matchesRequest(msg.session, msg.path, msg.request, m.locksRequest) {
+			m.handleLocksFound(msg)
 		}
-		if reloadBranches && m.activeTab == TabBranches {
-			cmds = append(cmds, m.loadBranches())
+		return true, nil
+	case locksRemovedMsg:
+		if msg.session != m.sessionID || msg.path != m.Repo.Path {
+			return true, nil
 		}
-		return true, tea.Batch(cmds...)
+		return true, m.handleLocksRemoved(msg)
 	case stashInfoMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashRequest) {
 			return true, nil
@@ -206,6 +204,23 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	return false, nil
 }
 
+// refreshAfterAction reloads everything an action may have changed.
+func (m *Model) refreshAfterAction() tea.Cmd {
+	cmds := []tea.Cmd{m.refreshRepo(), m.refreshStash(), m.loadChanges()}
+	reloadCommits, reloadBranches := m.commitsLoaded, m.branchesLoaded
+	m.commitsLoaded, m.branchesLoaded = false, false
+	m.stashDiffLoaded, m.diffLoaded = false, false
+	m.diffView.SetContent("")
+	m.stashDiffView.SetContent("")
+	if reloadCommits && m.activeTab == TabHistory {
+		cmds = append(cmds, m.loadCommits())
+	}
+	if reloadBranches && m.activeTab == TabBranches {
+		cmds = append(cmds, m.loadBranches())
+	}
+	return tea.Batch(cmds...)
+}
+
 func (m *Model) matchesRequest(session uint64, path string, request, current uint64) bool {
 	return session == m.sessionID && path == m.Repo.Path && request == current
 }
@@ -305,7 +320,7 @@ func (m *Model) reloadActive() tea.Cmd {
 // Status tab: action keys + file navigation
 func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 	key := msg.String()
-	if !m.verified && key != "p" && key != "f" {
+	if !m.verified && key != "p" && key != "f" && key != lockKey {
 		return nil
 	}
 
@@ -344,6 +359,10 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 			}})
 		}
 		return nil
+	}
+
+	if key == lockKey {
+		return m.findLocks()
 	}
 
 	// Inline commit mode

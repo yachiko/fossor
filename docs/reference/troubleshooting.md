@@ -4,30 +4,44 @@ Stability: Stable
 
 Diagnostics and recovery for the most common failure modes.
 
-## A Repo Is Stuck on `…`
+## Git Reports That a Lock File Exists
 
-A repo whose status stays at `…` (loading) usually has a stale `.git/*.lock` file from a crashed git process.
+A git process that crashed can leave a `*.lock` file behind. Until it is gone, git commands that need the lock fail with errors such as `Unable to create '….lock': File exists` or `Another git process seems to be running`. Fossor does not remove lock files on its own.
 
-Fossor auto-recovers locks that are:
+To remove them:
 
-1. Older than 5 seconds (`staleLockThreshold` in `internal/git/git.go`).
-2. Not held by any live process per `lsof`. If `lsof` isn't on `PATH`, this check is skipped and the lock is removed based on mtime alone.
+1. Make sure no git command is running in the repo, including a commit or rebase waiting in an editor.
+2. Open the repo in the manage view and press `L` in the Status tab. This also works when the repo is in an error state or not verified yet.
+3. Check the prompt, then press `y` to remove the locks. Any other key cancels.
 
-The lock files Fossor will consider:
+The prompt shows the number of locks, the age of the youngest one, and the result of the holder check:
 
-- `.git/index.lock`
-- `.git/HEAD.lock`
-- `.git/config.lock`
-- `.git/packed-refs.lock`
-- `.git/shallow.lock`
+| Prompt text           | Meaning                                                                  |
+| --------------------- | ------------------------------------------------------------------------ |
+| `no live holder`      | `lsof` found no process with a lock open. Git may still be using it, for example while a commit editor is open. |
+| `N in use (kept)`     | A process has `N` of the locks open. They are not removed.               |
+| `cannot check holder` | The check was not possible for at least one lock, usually because `lsof` is not installed. |
 
-If a repo *still* stays stuck after a refresh, enable debug logging:
+Just before removal, Fossor checks each lock again and skips it if a process has it open or if it changed since the scan. The result line says what was removed, what was skipped, and why.
+
+The lock files Fossor looks for, in the repo's git directory and, for a linked worktree, also in the common git directory:
+
+- `index.lock`
+- `HEAD.lock`
+- `packed-refs.lock`
+- `config.lock`
+- `shallow.lock`
+- `*.lock` under `refs/`, at any depth
+
+Names in the prompt are relative to the common git directory, so a linked worktree's own index lock appears as `worktrees/<name>/index.lock`, and `index.lock` is the one of the primary worktree.
+
+To keep a record of removals, enable debug logging:
 
 ```bash
 FOSSOR_DEBUG=1 fossor ~/code
 ```
 
-Recoveries are appended to `~/.cache/fossor/debug.log` with the repo path, lock file, and age at removal. Inspect that file to see what happened.
+Each removed lock is appended to `~/.cache/fossor/debug.log` with the repo path, lock file, and age at removal. Scans, skipped locks, and lock errors are not logged.
 
 ## `fossor: command not found` After `go install`
 

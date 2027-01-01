@@ -61,20 +61,7 @@ func (g *ExecGit) run(ctx context.Context, path string, args ...string) (string,
 
 // runRaw is run's counterpart for Git output whose whitespace is significant.
 func (g *ExecGit) runRaw(ctx context.Context, path string, args ...string) (string, error) {
-	out, err := runGitRawOnce(ctx, path, args...)
-	if err == nil || !looksLikeLockError(err.Error()) {
-		return out, err
-	}
-	cleared, _ := tryClearStaleLocks(ctx, path)
-	if len(cleared) == 0 || ctx.Err() != nil {
-		return out, err
-	}
 	return runGitRawOnce(ctx, path, args...)
-}
-
-func runGitOnce(ctx context.Context, path string, args ...string) (string, error) {
-	out, err := runGitRawOnce(ctx, path, args...)
-	return strings.TrimSpace(out), err
 }
 
 // BackgroundRemoteTimeout bounds remote operations nobody explicitly asked
@@ -130,85 +117,6 @@ func Sanitize(s string) string {
 	return b.String()
 }
 
-// staleLockThreshold is how long a *.lock file must be untouched before we
-// consider it abandoned. Package-level so tests can override it.
-var staleLockThreshold = 5 * time.Second
-
-// lockErrorMarkers are substrings git uses when refusing to run because of an
-// existing lock file. Matching any of them in stderr triggers the stale-lock
-// recovery path.
-var lockErrorMarkers = []string{
-	"Another git process seems to be running",
-	"Unable to create '",
-	"could not lock",
-	"cannot lock ref",
-}
-
-func looksLikeLockError(s string) bool {
-	for _, m := range lockErrorMarkers {
-		if strings.Contains(s, m) {
-			return true
-		}
-	}
-	return false
-}
-
-// tryClearStaleLocks scans the well-known lock files under the resolved git dir and
-// removes any that look genuinely abandoned (mtime older than
-// staleLockThreshold and not held by any process per lsof, if available). It
-// returns the list of removed paths. Never removes a lock that could still be
-// held by a live process.
-func tryClearStaleLocks(ctx context.Context, repoPath string) ([]string, error) {
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	gitDir, err := runGitOnce(ctx, repoPath, "rev-parse", "--path-format=absolute", "--git-dir")
-	if err != nil {
-		return nil, err
-	}
-	gitDirs := []string{gitDir}
-	if commonDir, err := runGitOnce(ctx, repoPath, "rev-parse", "--path-format=absolute", "--git-common-dir"); err == nil && filepath.Clean(commonDir) != filepath.Clean(gitDir) {
-		gitDirs = append(gitDirs, commonDir)
-	}
-	var candidates []string
-	for _, dir := range gitDirs {
-		candidates = append(candidates,
-			filepath.Join(dir, "index.lock"),
-			filepath.Join(dir, "HEAD.lock"),
-			filepath.Join(dir, "packed-refs.lock"),
-		)
-		if matches, err := filepath.Glob(filepath.Join(dir, "refs", "remotes", "origin", "*.lock")); err == nil {
-			candidates = append(candidates, matches...)
-		}
-		if matches, err := filepath.Glob(filepath.Join(dir, "refs", "heads", "*.lock")); err == nil {
-			candidates = append(candidates, matches...)
-		}
-	}
-
-	var cleared []string
-	for _, lock := range candidates {
-		if err := ctx.Err(); err != nil {
-			return cleared, err
-		}
-		info, err := os.Stat(lock)
-		if err != nil {
-			continue
-		}
-		if time.Since(info.ModTime()) < staleLockThreshold {
-			continue
-		}
-		if lockHasHolder(ctx, lock) {
-			continue
-		}
-		age := time.Since(info.ModTime())
-		if err := os.Remove(lock); err == nil {
-			cleared = append(cleared, lock)
-			debugLog("stale-lock cleared repo=%s lock=%s age=%s", repoPath, lock, age.Truncate(time.Millisecond))
-		}
-	}
-	return cleared, nil
-}
-
 // debugLog appends a line to ~/.cache/fossor/debug.log when FOSSOR_DEBUG=1.
 // Stays silent (and never errors out the caller) when the env var is unset or
 // the cache dir is unwritable — diagnostics are best-effort.
@@ -230,21 +138,6 @@ func debugLog(format string, args ...any) {
 	}
 	defer func() { _ = f.Close() }()
 	_, _ = fmt.Fprintf(f, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
-}
-
-// lockHasHolder uses lsof (if available) to check whether any process holds
-// the lock file open. Returns true on positive identification of a holder,
-// false otherwise (including when lsof is missing or errors out — we only want
-// to *block* removal on confirmed live holders, not on tool absence).
-func lockHasHolder(ctx context.Context, lock string) bool {
-	if _, err := exec.LookPath("lsof"); err != nil {
-		return false
-	}
-	out, err := exec.CommandContext(ctx, "lsof", "-t", lock).Output()
-	if err != nil {
-		return false
-	}
-	return len(strings.TrimSpace(string(out))) > 0
 }
 
 func (g *ExecGit) DetectDefaultBranch(ctx context.Context, path string) string {

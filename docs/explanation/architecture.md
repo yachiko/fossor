@@ -81,7 +81,7 @@ The Tea `Cmd` that wraps the channel is re-issued on every received message, so 
 
 ## Stale Lock Recovery
 
-Inside the `git` wrapper, every command is run through `runGitOnce`. On failure, the error message is matched against a small set of well-known lock-error markers; if any match, `tryClearStaleLocks` checks each well-known `.git/*.lock` file's mtime and (when `lsof` is available) holder process, removes the lock, and retries the original command once. See `SECURITY.md` for the threat-model framing.
+The `git` wrapper never deletes lock files or retries: a lock error is returned like any other. Removal is an explicit action in the manage view (`L`), built on two functions in `internal/git/locks.go`. `FindLocks` lists the known lock files with their age and, when `lsof` is available, whether a process has them open. After the confirmation, `RemoveLocks` re-checks each file and deletes only those that are unchanged and not open. See `SECURITY.md` for the threat-model framing.
 
 ## Discovery Cache
 

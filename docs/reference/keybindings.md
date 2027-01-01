@@ -51,6 +51,7 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 | `m`            | Merge                                               |
 | `z`            | `git reset --soft HEAD~1` (undo last commit, keep staged) |
 | `Z`            | `git reset --hard HEAD~1` (destructive; confirms)   |
+| `L`            | Look for git lock files and remove them (destructive; confirms) |
 | `k`            | Cherry-pick                                         |
 | `Tab`          | Next tab                                            |
 | `1`–`4`        | Jump directly to tab `Status` / `History` / `Stash` / `Branches` |
@@ -103,10 +104,11 @@ These prompt for confirmation before running:
 - `Z` (Status tab) — `git reset --hard HEAD~1`
 - `x` (Status tab) — discard the selected file's changes; for a rename, also deletes the new path
 - `X` (Status tab) — delete the selected untracked file or directory
+- `L` (Status tab) — remove the lock files it found; see [troubleshooting](troubleshooting.md#git-reports-that-a-lock-file-exists)
 - `d` (Stash tab) — drop the selected stash
 - `D` (Branches tab) — force-delete the selected branch
 
-The prompt names the affected file, stash, or branch. `y` or `Y` runs the action; any other key cancels it, including `q`, `Esc`, `Tab`, and the tab numbers. `Ctrl+C` still quits. If the stash list reloads while a drop prompt is open, the prompt is cancelled, because `stash@{n}` may then refer to a different stash.
+The prompt names the affected file, stash, or branch; for several lock files it shows their number. `y` or `Y` runs the action; any other key cancels it, including `q`, `Esc`, `Tab`, and the tab numbers. `Ctrl+C` still quits. If the stash list reloads while a drop prompt is open, the prompt is cancelled, because `stash@{n}` may then refer to a different stash.
 
 ## See Also
 

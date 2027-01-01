@@ -132,6 +132,7 @@ fossor ~/work -r --no-fetch
 | `m`         | Merge                          |
 | `z`         | Reset --soft HEAD~1            |
 | `Z`         | Reset --hard HEAD~1 (confirms) |
+| `L`         | Look for git lock files and remove them (confirms) |
 | `k`         | Cherry-pick                    |
 | `Tab`       | Next tab                       |
 | `1-4`       | Jump to tab                    |
@@ -191,10 +192,11 @@ make clean
 
 ## Troubleshooting
 
-If a stuck repo seems to keep appearing, set `FOSSOR_DEBUG=1` and re-run fossor.
-Stale `.git/*.lock` files that fossor recovers are logged to
-`~/.cache/fossor/debug.log` with the repo path, lock file, and the lock's age
-at removal time. More in [docs/reference/troubleshooting.md](docs/reference/troubleshooting.md).
+If git reports that a lock file exists, make sure no git command is running in
+the repo, then press `L` in the manage view to remove the leftover lock. Fossor
+never removes lock files on its own. With `FOSSOR_DEBUG=1`, removals are logged to
+`~/.cache/fossor/debug.log`. More in
+[docs/reference/troubleshooting.md](docs/reference/troubleshooting.md).
 
 ## Documentation
 

@@ -72,11 +72,14 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 
 ## Stale-Lock Recovery
 
-**Choice**: Auto-remove `.git/*.lock` files older than 5s **and** not held by any live process per `lsof`. Logged to `~/.cache/fossor/debug.log` when `FOSSOR_DEBUG=1`.
+**Choice**: Never remove a lock file automatically. `L` in the manage view looks for lock files and removes them after a confirmation. Removals are logged to `~/.cache/fossor/debug.log` when `FOSSOR_DEBUG=1`.
 
-- Pros: A crashed git process used to permanently break a repo in the table until the user manually removed the lock. The recovery is conservative — both age and holder checks must pass.
-- Cons: If `lsof` isn't installed, only the mtime check runs (still safe in practice; 5s is well past any normal git operation).
-- Mitigation: Debug log captures every recovery so users can audit.
+- Rationale: Nothing observable proves that a lock is abandoned. Git closes `index.lock` while a commit editor is open, so neither the file's age nor the absence of a process in `lsof` means it is safe to delete. Only the user knows whether git is still at work.
+- Pros: No git command, including background ones, can delete a lock that another git process relies on.
+- Cons: A repo with a lock left by a crashed git process stays blocked until the user acts.
+- Mitigation: Where the Status tab shows git's own lock error text, a hint names the key. The prompt shows the lock's age and holder check, a lock that `lsof` reports as open is always kept, and so is one that changed since the scan.
+
+Earlier versions removed locks older than 5 seconds with no holder per `lsof`, then retried the command.
 
 ## Single Binary, No Plugin System
 
@@ -106,7 +109,7 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 | CLI framework       | Cobra                                   | Free `--version` / `--help`      | Binary-size cost             | Stable      |
 | Discovery           | Streaming via channel                   | Live feedback                    | More UI churn                | Stable      |
 | Bulk parallelism    | Capped at 8                             | Predictable on big trees         | Slower on huge networks      | Provisional |
-| Stale-lock recovery | Auto, behind mtime + `lsof` gates       | Self-heals after git crashes     | Requires `lsof` for full safety | Stable    |
+| Stale-lock recovery | Explicit `L` action with confirmation    | Never deletes a lock unasked     | User must act after a git crash | Stable    |
 
 ## Rejected Alternatives
 
