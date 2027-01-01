@@ -54,6 +54,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 				m.verifyAfterRefresh = true
 			}
 		}
+		if msg.stashTab {
+			m.statusMsg = stashResult(msg.action, msg.err)
+		}
 		return true, m.refreshAfterAction()
 	case locksFoundMsg:
 		if m.matchesRequest(msg.session, msg.path, msg.request, m.locksRequest) {
@@ -69,15 +72,8 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashRequest) {
 			return true, nil
 		}
-		if m.mode == modeConfirm && m.confirm.stashRef {
-			m.closeConfirm()
-			m.statusMsg = "stash list reloaded: drop cancelled"
-		}
 		m.stashErr = msg.err
-		m.stashEntries = msg.stashes
-		if m.stashCursor >= len(m.stashEntries) {
-			m.stashCursor = max(0, len(m.stashEntries)-1)
-		}
+		m.setStashes(msg.stashes)
 		m.stashDiffLoaded = false
 		m.stashDiffErr = nil
 		m.stashDiffView.SetContent("")
@@ -164,7 +160,8 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		m.remote = msg.remote
 		return true, nil
 	case stashDiffLoadedMsg:
-		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashDiffRequest) || msg.entry != m.selectedStashRef() {
+		selected, ok := m.selectedStash()
+		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashDiffRequest) || !ok || msg.commit != selected.Commit {
 			return true, nil
 		}
 		if errors.Is(msg.err, context.Canceled) {
@@ -441,19 +438,15 @@ func (m *Model) updateStash(msg tea.KeyMsg) tea.Cmd {
 		m.stashDiffView, cmd = m.stashDiffView.Update(msg)
 		return cmd
 	case "p":
-		if len(m.stashEntries) > 0 {
-			ref := m.stashEntries[m.stashCursor].Ref
-			cmd := gitCmd(m.Repo.Path, "stash", "pop", ref)
-			return tea.ExecProcess(cmd, m.execFinished("stash pop "+ref))
+		if entry, ok := m.selectedStash(); ok {
+			return m.changeStash("stash pop", entry.Commit, m.Git.PopStash)
 		}
 	case "d":
-		if len(m.stashEntries) > 0 {
-			entry := m.stashEntries[m.stashCursor]
+		if entry, ok := m.selectedStash(); ok {
 			return m.askConfirm(confirmation{
-				verb: "Drop", target: entry.Ref + ": " + entry.Message, stashRef: true,
+				verb: "Drop", target: stashLabel(entry), stash: entry.Commit,
 				accept: func(m *Model) tea.Cmd {
-					cmd := gitCmd(m.Repo.Path, "stash", "drop", entry.Ref)
-					return tea.ExecProcess(cmd, m.execFinished("stash drop "+entry.Ref))
+					return m.changeStash("stash drop", entry.Commit, m.Git.DropStash)
 				},
 			})
 		}
@@ -704,13 +697,6 @@ func (m *Model) executeAction(action Action, input string) tea.Cmd {
 func (m *Model) execFinished(action string) func(error) tea.Msg {
 	session := m.sessionID
 	return func(err error) tea.Msg { return execFinishedMsg{action: action, err: err, session: session} }
-}
-
-func (m *Model) selectedStashRef() string {
-	if m.stashCursor < 0 || m.stashCursor >= len(m.stashEntries) {
-		return ""
-	}
-	return m.stashEntries[m.stashCursor].Ref
 }
 
 func (m *Model) executeSelectedAction(action Action, change git.ChangeInfo) tea.Cmd {

@@ -1,6 +1,8 @@
 package manageview
 
 import (
+	"context"
+	"errors"
 	"os/exec"
 	"reflect"
 	"slices"
@@ -13,9 +15,37 @@ import (
 	"github.com/yachiko/fossor/internal/git"
 )
 
+// stashCall is a stash operation as fakeStashGit received it.
+type stashCall []string
+
+func (c stashCall) Error() string { return strings.Join(c, " ") }
+
+// fakeStashGit fails stash operations with err, or else with a stashCall. Any
+// other call panics.
+type fakeStashGit struct {
+	git.Git
+	err error
+}
+
+func (g fakeStashGit) fail(call ...string) error {
+	if g.err != nil {
+		return g.err
+	}
+	return stashCall(call)
+}
+
+func (g fakeStashGit) PopStash(_ context.Context, path, commit string) error {
+	return g.fail("PopStash", path, commit)
+}
+
+func (g fakeStashGit) DropStash(_ context.Context, path, commit string) error {
+	return g.fail("DropStash", path, commit)
+}
+
 // execArgs returns the argv of every process cmd would hand the terminal to.
 // Bubble Tea keeps its exec and sequence messages private, so read them by
-// reflection; nothing is executed.
+// reflection; nothing is executed. Stash operations are more than one process
+// and appear as the call to fakeStashGit.
 func execArgs(t *testing.T, cmd tea.Cmd) [][]string {
 	t.Helper()
 	if cmd == nil {
@@ -32,6 +62,13 @@ func execArgs(t *testing.T, cmd tea.Cmd) [][]string {
 	if msg.Kind() != reflect.Struct || !msg.FieldByName("cmd").IsValid() {
 		t.Fatalf("command produced %s, want an exec message", msg.Type())
 	}
+	if operation, ok := execField(msg.Interface(), "cmd").(stashExec); ok {
+		var call stashCall
+		if err := operation.Run(); !errors.As(err, &call) {
+			t.Fatalf("stash operation returned %v, want the call fakeStashGit received", err)
+		}
+		return [][]string{call}
+	}
 	process := msg.FieldByName("cmd").Elem().Elem().FieldByName("Cmd")
 	if process.Type() != reflect.TypeFor[*exec.Cmd]() {
 		t.Fatalf("exec message wraps %s", process.Type())
@@ -45,12 +82,12 @@ func execArgs(t *testing.T, cmd tea.Cmd) [][]string {
 }
 
 func newConfirmModel(tab int) Model {
-	m := New(nil, git.RepoInfo{Path: "/repo", Branch: "main", DefaultBranch: "main", Ahead: 1, Changes: 3})
+	m := New(fakeStashGit{}, git.RepoInfo{Path: "/repo", Branch: "main", DefaultBranch: "main", Ahead: 1, Changes: 3})
 	m.SetSize(120, 40)
 	m.activeTab = tab
 	m.commitsLoaded, m.branchesLoaded = true, true
 	m.stashDiffLoaded, m.diffLoaded = true, true
-	m.stashEntries = []git.StashInfo{{Ref: "stash@{0}", Message: "first"}, {Ref: "stash@{1}", Message: "second"}}
+	m.stashEntries = []git.StashInfo{{Commit: "c1", Ref: "stash@{0}", Message: "first"}, {Commit: "c2", Ref: "stash@{1}", Message: "second"}}
 	m.branches = []git.BranchInfo{{Name: "main", IsCurrent: true}, {Name: "feature"}, {Name: "other"}}
 	m.stashCursor, m.branchCursor = 1, 1
 	return m
@@ -80,7 +117,7 @@ var confirmCases = []struct {
 	{"delete untracked", TabStatus, 'X', []git.ChangeInfo{untrackedChange}, `Delete untracked "scratch/"?`,
 		[][]string{{"git", "-C", "/repo", "clean", "-d", "-f", "--", ":(literal)scratch/"}}},
 	{"stash drop", TabStash, 'd', nil, `Drop "stash@{1}: second"?`,
-		[][]string{{"git", "-C", "/repo", "stash", "drop", "stash@{1}"}}},
+		[][]string{{"DropStash", "/repo", "c2"}}},
 	{"force delete", TabBranches, 'D', nil, `Force-delete branch "feature"?`,
 		[][]string{{"git", "-C", "/repo", "branch", "-D", "--", "feature"}}},
 	{"reset hard", TabStatus, 'Z', nil, `Execute "reset --hard HEAD~1"?`,
@@ -146,7 +183,7 @@ func TestConfirmCancelsOnAnyOtherKey(t *testing.T) {
 func TestConfirmKeepsTargetWhenListReloads(t *testing.T) {
 	for _, tc := range confirmCases {
 		if tc.tab == TabStash {
-			continue // a stash reload cancels instead, see below
+			continue // the position in its prompt follows the stash, see below
 		}
 		t.Run(tc.name, func(t *testing.T) {
 			m := openConfirm(t, tc.tab, tc.key, tc.changes)
@@ -165,19 +202,36 @@ func TestConfirmKeepsTargetWhenListReloads(t *testing.T) {
 	}
 }
 
-func TestStashReloadCancelsDropPrompt(t *testing.T) {
+func TestStashReloadKeepsDropPromptOnItsStash(t *testing.T) {
+	m := openConfirm(t, TabStash, 'd', nil)
+	// A stash pushed elsewhere shifts every ref: stash@{1} is now "first".
+	m.HandleInternalMsg(stashInfoMsg{path: "/repo", stashes: []git.StashInfo{
+		{Commit: "c3", Ref: "stash@{0}", Message: "newest"},
+		{Commit: "c1", Ref: "stash@{1}", Message: "first"},
+		{Commit: "c2", Ref: "stash@{2}", Message: "second"},
+	}})
+	if view := m.View(); !strings.Contains(view, `Drop "stash@{2}: second"?`) || !strings.Contains(view, "> stash@{2}: second") {
+		t.Fatalf("prompt or selection left the stash:\n%s", view)
+	}
+	want := [][]string{{"DropStash", "/repo", "c2"}}
+	if got := execArgs(t, m.Update(runeKey('y'))); !reflect.DeepEqual(got, want) {
+		t.Fatalf("commands = %q, want %q", got, want)
+	}
+}
+
+func TestStashReloadCancelsDropPromptOfAGoneStash(t *testing.T) {
 	m := openConfirm(t, TabStash, 'd', nil)
 	m.HandleInternalMsg(stashInfoMsg{path: "/repo", request: 99})
 	if m.mode != modeConfirm {
 		t.Fatal("an ignored stale result cancelled the prompt")
 	}
 
-	// A stash pushed elsewhere shifts every ref: stash@{1} is now "first".
+	// Another stash now has the same position and message.
 	m.HandleInternalMsg(stashInfoMsg{path: "/repo", stashes: []git.StashInfo{
-		{Ref: "stash@{0}", Message: "newest"}, {Ref: "stash@{1}", Message: "first"}, {Ref: "stash@{2}", Message: "second"},
+		{Commit: "c1", Ref: "stash@{0}", Message: "first"}, {Commit: "c4", Ref: "stash@{1}", Message: "second"},
 	}})
 	if m.mode != modeNormal {
-		t.Fatal("reload left a prompt whose ref may name another stash")
+		t.Fatal("reload left a prompt for a stash that is gone")
 	}
 	if cmd := m.Update(runeKey('y')); cmd != nil {
 		t.Fatal("y ran a command after the prompt was cancelled")

@@ -115,9 +115,10 @@ type Model struct {
 // Internal messages
 
 type execFinishedMsg struct {
-	action  string
-	err     error
-	session uint64
+	action   string
+	err      error
+	session  uint64
+	stashTab bool // started on the Stash tab, which shows failures in the status bar
 }
 
 type remoteOperationReadyMsg struct {
@@ -180,7 +181,7 @@ type remoteLoadedMsg struct {
 type stashDiffLoadedMsg struct {
 	content viewport.Model // see diffContent
 	err     error
-	entry   string
+	commit  string
 	session uint64
 	path    string
 	request uint64
@@ -364,9 +365,9 @@ func (m *Model) loadStashDiff(index int) tea.Cmd {
 	request, session := m.stashDiffRequest, m.sessionID
 	return func() tea.Msg {
 		defer cancel()
-		diff, err := g.GetStashDiff(ctx, repoPath, entry.Ref)
+		diff, err := g.GetStashDiff(ctx, repoPath, entry.Commit)
 		content, err := loadedDiff(ctx, diff, err)
-		return stashDiffLoadedMsg{content: content, err: err, entry: entry.Ref, session: session, path: repoPath, request: request}
+		return stashDiffLoadedMsg{content: content, err: err, commit: entry.Commit, session: session, path: repoPath, request: request}
 	}
 }
 

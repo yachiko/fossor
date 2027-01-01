@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A very large diff can no longer exhaust memory: reading stops after 20,000 lines or 2 MiB, and lines are cut at 4 KiB. A truncated diff ends with a notice.
 - Opening a large diff no longer freezes the manage view: diffs are coloured in the background.
 - Moving to another file or stash stops the `git` process that was still producing the previous diff.
+- Dropping or popping a stash in the Stash tab always acts on the selected stash. Fossor addressed it by its position, `stash@{n}`, so a stash pushed, popped or dropped elsewhere in the meantime could make it drop or apply a different stash than the one named in the prompt. If the stash is gone, nothing is changed and the list reloads. The reason a pop or drop failed is now shown in the Stash tab.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

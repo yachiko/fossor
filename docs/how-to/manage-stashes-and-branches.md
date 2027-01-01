@@ -22,6 +22,8 @@ For finer-grained stash control (multiple entries, apply without pop, drop a spe
 
 The Stash tab shows a diff preview of the highlighted entry on the right.
 
+Pop and drop act on the stash you selected, even if another terminal or editor pushed or dropped stashes since the list was loaded and its `stash@{n}` changed. If that stash no longer exists, nothing happens and the list reloads with the message `stash changed outside fossor: list reloaded`.
+
 ## Switch Branches
 
 Press `4` for the **Branches tab**. You'll see every local branch with ahead/behind counts relative to the default branch and a merged indicator.
