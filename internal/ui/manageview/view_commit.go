@@ -45,7 +45,7 @@ func (m *Model) viewCommit() string {
 	}
 
 	helpPairs := []string{"ctrl+d", "commit", "pgup/dn", "scroll diff", "esc", "cancel"}
-	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
+	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
 
 	return b.String()
 }

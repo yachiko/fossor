@@ -89,6 +89,17 @@ func (m *Model) tabResult(chrome int) string {
 	return result
 }
 
+// statusText is the message of the status bar. That line is always there, so
+// announcing a short action does not make the layout jump.
+func (m *Model) statusText() string {
+	if m.running == "" {
+		return m.statusMsg
+	}
+	const before, after = "running ", "…"
+	room := m.width - 2 - lipgloss.Width(before+after) // the bar has padding
+	return before + truncateMiddle(plainLine(m.running), max(room, 3)) + after
+}
+
 // plainLine makes one line of untrusted text safe to measure and display.
 func plainLine(s string) string {
 	return strings.ReplaceAll(git.Sanitize(s), "\t", "  ")

@@ -18,14 +18,17 @@ import (
 	"github.com/yachiko/fossor/internal/git"
 )
 
-// runExec does what Bubble Tea does with an exec message: it runs the command,
-// then returns the message of its callback. The message type is private.
+// runExec returns the message that ends an action. For an exec message, whose type
+// is private, it does what Bubble Tea does: run the command, then its callback.
 func runExec(t *testing.T, cmd tea.Cmd) tea.Msg {
 	t.Helper()
 	if cmd == nil {
 		t.Fatal("no command to run")
 	}
 	msg := cmd()
+	if finished, ok := msg.(execFinishedMsg); ok {
+		return finished
+	}
 	process, ok := execField(msg, "cmd").(tea.ExecCommand)
 	if !ok {
 		t.Fatalf("command produced %T, want an exec message", msg)

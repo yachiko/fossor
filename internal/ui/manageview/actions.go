@@ -34,6 +34,7 @@ type Action struct {
 	NeedsInput       bool                                            // prompts for text input first
 	InputPrompt      string                                          // prompt text when NeedsInput
 	UsesSelected     bool                                            // passes the selected change to BuildSelectedCmd
+	Run              execution                                       // whether it needs the terminal, and why
 	Enabled          func(git.RepoInfo) bool                         // enable condition
 	BuildCmd         func(repo git.RepoInfo, input string) *exec.Cmd // builds the command
 	BuildSelectedCmd func(repo git.RepoInfo, change git.ChangeInfo) *exec.Cmd

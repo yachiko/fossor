@@ -1,7 +1,6 @@
 package git
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -25,8 +24,9 @@ import (
 // stash@{n} and locking the reflog. It exists for every user of that command
 // and cannot be closed from outside Git.
 //
-// The commands that change something take no context: one killed halfway could
-// leave a partly applied stash, or a wrong drop that was not undone.
+// The context given to PopStash and DropStash ends only with the application,
+// like that of every local action. Dropping ignores even that, so that a wrong
+// drop is always undone.
 
 // ErrStashChanged reports a stash that is no longer in the list, or a list that
 // another process was changing at the same moment.
@@ -39,7 +39,7 @@ func (g *ExecGit) ApplyStash(ctx context.Context, path, commit string) error {
 	if _, err := g.stashRef(ctx, path, commit); err != nil {
 		return err
 	}
-	_, err := changeStash(path, "apply", commit)
+	_, err := runStash(ctx, path, "stash", "apply", commit)
 	return err
 }
 
@@ -89,7 +89,7 @@ var droppedCommit = regexp.MustCompile(`\(([0-9a-f]{40,64})\)\s*$`)
 
 // dropStashAt drops ref and puts the stash back if it was not commit.
 func dropStashAt(path, ref, commit string) error {
-	out, err := changeStash(path, "drop", ref)
+	out, err := runStash(context.Background(), path, "stash", "drop", ref)
 	if err != nil {
 		return err
 	}
@@ -110,30 +110,23 @@ func dropStashAt(path, ref, commit string) error {
 // restoreStash puts a dropped stash back on top of the list. Its commit subject
 // is the message that `git stash push` gave the entry.
 func restoreStash(path, commit string) error {
-	message, err := runForeground(path, "show", "-s", "--format=%s", commit)
+	message, err := runStash(context.Background(), path, "show", "-s", "--format=%s", commit)
 	if err != nil {
 		return err
 	}
-	_, err = changeStash(path, "store", "-m", strings.TrimSpace(message), commit)
+	_, err = runStash(context.Background(), path, "stash", "store", "-m", strings.TrimSpace(message), commit)
 	return err
 }
 
-func changeStash(path string, args ...string) (string, error) {
-	return runForeground(path, append([]string{"stash"}, args...)...)
-}
-
-// runForeground runs Git to completion in the terminal's process group, so that
-// Ctrl+C reaches it while the TUI is suspended. Of what Git printed
-// to stderr, an error keeps the first line: it is shown on a single one.
-func runForeground(path string, args ...string) (string, error) {
-	cmd := Command(path, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	if err := cmd.Run(); err != nil {
-		if reason, _, _ := strings.Cut(strings.TrimSpace(stderr.String()), "\n"); reason != "" {
-			err = fmt.Errorf("%s: %w", reason, err)
+// runStash is RunLocal reduced to what stash operations need: the standard
+// output, and of an error the one line that explains it best.
+func runStash(ctx context.Context, path string, args ...string) (string, error) {
+	out, err := NewExecGit().RunLocal(ctx, path, args...)
+	if err != nil {
+		if lines, _ := ErrorLines(err, 1); len(lines) > 0 {
+			err = &CommandError{Message: lines[0], Err: err}
 		}
 		return "", err
 	}
-	return stdout.String(), nil
+	return out.Stdout, nil
 }

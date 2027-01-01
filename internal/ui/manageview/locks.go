@@ -46,9 +46,9 @@ func (m *Model) handleLocksFound(msg locksFoundMsg) {
 		m.statusMsg = "lock files: " + msg.err.Error()
 	case len(msg.locks) == 0:
 		m.statusMsg = "no lock files found"
-	case m.mode != modeNormal || m.activeTab != TabStatus:
+	case m.mode != modeNormal || m.activeTab != TabStatus || m.running != "":
 		// The user moved on during the scan. A prompt now would take a key meant
-		// for something else as its answer.
+		// for something else as its answer, or offer the lock of a running action.
 		m.statusMsg = "lock files found: press " + lockKey + " on the Status tab to review them"
 	default:
 		m.statusMsg = ""

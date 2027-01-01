@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -48,6 +49,16 @@ func TestRunLocalReportsLock(t *testing.T) {
 	r.write(".git/index.lock", "")
 	if _, err := r.g.RunLocal(context.Background(), r.dir, "add", "-A"); err == nil || !LooksLikeLockError(err.Error()) {
 		t.Errorf("err = %v, want a lock error", err)
+	}
+}
+
+func TestPopConflictIsExplained(t *testing.T) {
+	r, commits := newStashRepo(t)
+	r.write("file.txt", "committed\n")
+	r.commitAll()
+	err := r.g.PopStash(context.Background(), r.dir, commits["second"])
+	if err == nil || !strings.Contains(err.Error(), "stash kept: CONFLICT (content)") {
+		t.Errorf("err = %v", err)
 	}
 }
 

@@ -2,7 +2,6 @@ package manageview
 
 import (
 	"context"
-	"errors"
 	"os/exec"
 	"reflect"
 	"slices"
@@ -15,74 +14,64 @@ import (
 	"github.com/yachiko/fossor/internal/git"
 )
 
-// stashCall is a stash operation as fakeStashGit received it.
-type stashCall []string
-
-func (c stashCall) Error() string { return strings.Join(c, " ") }
-
-// fakeStashGit fails stash operations with err, or else with a stashCall. Any
-// other call panics.
+// fakeStashGit records local actions and stash operations instead of running
+// them, and fails them with err. Any other call panics.
 type fakeStashGit struct {
 	git.Git
-	err error
+	err   error
+	calls *[][]string
 }
 
-func (g fakeStashGit) fail(call ...string) error {
-	if g.err != nil {
-		return g.err
+func (g fakeStashGit) record(call ...string) error {
+	if g.calls != nil {
+		*g.calls = append(*g.calls, call)
 	}
-	return stashCall(call)
+	return g.err
+}
+
+func (g fakeStashGit) RunLocal(_ context.Context, path string, args ...string) (git.LocalOutput, error) {
+	return git.LocalOutput{}, g.record(append([]string{"git", "-C", path}, args...)...)
 }
 
 func (g fakeStashGit) PopStash(_ context.Context, path, commit string) error {
-	return g.fail("PopStash", path, commit)
+	return g.record("PopStash", path, commit)
 }
 
 func (g fakeStashGit) DropStash(_ context.Context, path, commit string) error {
-	return g.fail("DropStash", path, commit)
+	return g.record("DropStash", path, commit)
 }
 
-// execArgs returns the argv of every process cmd would hand the terminal to.
-// Bubble Tea keeps its exec and sequence messages private, so read them by
-// reflection; nothing is executed. Stash operations are more than one process
-// and appear as the call to fakeStashGit.
-func execArgs(t *testing.T, cmd tea.Cmd) [][]string {
+// handedOver returns the process cmd would give the terminal to, or nil when it
+// does something else. Bubble Tea keeps its exec message private, so read it by
+// reflection; the process is not started.
+func handedOver(msg tea.Msg) *exec.Cmd {
+	v := reflect.ValueOf(msg)
+	if v.Kind() != reflect.Struct || !v.FieldByName("cmd").IsValid() {
+		return nil
+	}
+	process := reflect.ValueOf(execField(msg, "cmd"))
+	return process.Elem().FieldByName("Cmd").Interface().(*exec.Cmd)
+}
+
+// execArgs runs cmd and returns the argv of the process it would give the
+// terminal to, or the calls it made to the fakeStashGit of m.
+func execArgs(t *testing.T, m *Model, cmd tea.Cmd) [][]string {
 	t.Helper()
 	if cmd == nil {
 		return nil
 	}
-	msg := reflect.ValueOf(cmd())
-	if msg.Kind() == reflect.Slice { // tea.Sequence
-		var all [][]string
-		for i := range msg.Len() {
-			all = append(all, execArgs(t, msg.Index(i).Interface().(tea.Cmd))...)
-		}
-		return all
+	msg := cmd()
+	if process := handedOver(msg); process != nil {
+		return [][]string{process.Args}
 	}
-	if msg.Kind() != reflect.Struct || !msg.FieldByName("cmd").IsValid() {
-		t.Fatalf("command produced %s, want an exec message", msg.Type())
+	if _, ok := msg.(execFinishedMsg); !ok {
+		t.Fatalf("command produced %T, want an exec message or a finished action", msg)
 	}
-	if operation, ok := execField(msg.Interface(), "cmd").(stashExec); ok {
-		var call stashCall
-		if err := operation.Run(); !errors.As(err, &call) {
-			t.Fatalf("stash operation returned %v, want the call fakeStashGit received", err)
-		}
-		return [][]string{call}
-	}
-	process := msg.FieldByName("cmd").Elem().Elem().FieldByName("Cmd")
-	if process.Type() != reflect.TypeFor[*exec.Cmd]() {
-		t.Fatalf("exec message wraps %s", process.Type())
-	}
-	args := process.Elem().FieldByName("Args")
-	var argv []string
-	for i := range args.Len() {
-		argv = append(argv, args.Index(i).String())
-	}
-	return [][]string{argv}
+	return *m.Git.(fakeStashGit).calls
 }
 
 func newConfirmModel(tab int) Model {
-	m := New(fakeStashGit{}, git.RepoInfo{Path: "/repo", Branch: "main", DefaultBranch: "main", Ahead: 1, Changes: 3})
+	m := New(fakeStashGit{calls: new([][]string)}, git.RepoInfo{Path: "/repo", Branch: "main", DefaultBranch: "main", Ahead: 1, Changes: 3})
 	m.SetSize(120, 40)
 	m.activeTab = tab
 	m.commitsLoaded, m.branchesLoaded = true, true
@@ -143,7 +132,7 @@ func TestConfirmRunsTheTargetOnYes(t *testing.T) {
 		for _, yes := range []rune{'y', 'Y'} {
 			t.Run(tc.name+"/"+string(yes), func(t *testing.T) {
 				m := openConfirm(t, tc.tab, tc.key, tc.changes)
-				got := execArgs(t, m.Update(runeKey(yes)))
+				got := execArgs(t, m, m.Update(runeKey(yes)))
 				if !reflect.DeepEqual(got, tc.want) {
 					t.Fatalf("commands = %q, want %q", got, tc.want)
 				}
@@ -195,7 +184,7 @@ func TestConfirmKeepsTargetWhenListReloads(t *testing.T) {
 			if view := m.View(); !strings.Contains(view, tc.prompt) {
 				t.Fatalf("prompt changed after the reload:\n%s", view)
 			}
-			if got := execArgs(t, m.Update(runeKey('y'))); !reflect.DeepEqual(got, tc.want) {
+			if got := execArgs(t, m, m.Update(runeKey('y'))); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("commands = %q, want %q", got, tc.want)
 			}
 		})
@@ -214,7 +203,7 @@ func TestStashReloadKeepsDropPromptOnItsStash(t *testing.T) {
 		t.Fatalf("prompt or selection left the stash:\n%s", view)
 	}
 	want := [][]string{{"DropStash", "/repo", "c2"}}
-	if got := execArgs(t, m.Update(runeKey('y'))); !reflect.DeepEqual(got, want) {
+	if got := execArgs(t, m, m.Update(runeKey('y'))); !reflect.DeepEqual(got, want) {
 		t.Fatalf("commands = %q, want %q", got, want)
 	}
 }
@@ -319,7 +308,7 @@ func TestConfirmThenInputForDangerousInputAction(t *testing.T) {
 		t.Fatal("confirming did not open the text input")
 	}
 	m.Update(runeKey('a'))
-	got := execArgs(t, m.Update(tea.KeyMsg{Type: tea.KeyEnter}))
+	got := execArgs(t, &m, m.Update(tea.KeyMsg{Type: tea.KeyEnter}))
 	want := [][]string{{"git", "-C", "/repo", "cherry-pick", "--", "a"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("commands = %q, want %q", got, want)
@@ -336,7 +325,7 @@ func TestNonDestructiveKeysRunImmediately(t *testing.T) {
 	} {
 		m := newConfirmModel(tc.tab)
 		m.changes = []git.ChangeInfo{trackedChange}
-		if got := execArgs(t, m.Update(runeKey(tc.key))); len(got) != 1 || m.mode != modeNormal {
+		if got := execArgs(t, &m, m.Update(runeKey(tc.key))); len(got) != 1 || m.mode != modeNormal {
 			t.Errorf("tab %d key %q: commands = %q, mode = %d", tc.tab, tc.key, got, m.mode)
 		}
 	}

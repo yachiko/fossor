@@ -44,7 +44,8 @@ type Model struct {
 	verified                bool
 	verifyAfterRefresh      bool
 	remoteErrorAfterRefresh bool
-	ctx                     context.Context
+	ctx                     context.Context // ends when the view closes
+	actionCtx               context.Context // ends when the application quits
 	sessionID               uint64
 
 	changesRequest, diffRequest, commitsRequest, remoteRequest   uint64
@@ -72,6 +73,8 @@ type Model struct {
 	diffLoaded bool
 	changesErr error
 	diffErr    error
+
+	running string // action in progress, "" for none
 
 	// Last finished action
 	lastAction string
@@ -116,10 +119,11 @@ type Model struct {
 // Internal messages
 
 type execFinishedMsg struct {
-	action   string
-	err      error
-	session  uint64
-	stashTab bool // started on the Stash tab, which shows failures in the status bar
+	action  string
+	summary string
+	err     error
+	session uint64
+	path    string // repository of a captured action, which may outlive its view
 }
 
 type remoteOperationReadyMsg struct {
@@ -246,6 +250,7 @@ func newModel(g git.Git, repo git.RepoInfo, isVerified bool, coordinator *git.Op
 		Coordinator:    coordinator,
 		verified:       isVerified,
 		ctx:            context.Background(),
+		actionCtx:      context.Background(),
 		actions:        actions,
 		keyMap:         km,
 		textInput:      ti,
@@ -283,6 +288,10 @@ func (m *Model) SetContext(ctx context.Context, sessionID uint64) {
 	m.ctx = ctx
 	m.sessionID = sessionID
 }
+
+// SetActionContext binds local actions to the application: unlike the loaders,
+// they are not stopped when the view closes.
+func (m *Model) SetActionContext(ctx context.Context) { m.actionCtx = ctx }
 
 // Data loaders
 

@@ -85,7 +85,7 @@ func (m *Model) viewStatus() string {
 	bottom.WriteString(m.renderActionGrid())
 
 	helpPairs := []string{"↑↓", "files", "pgup/dn", "diff", "x", "restore", "X", "delete", "tab", "switch", "esc", "back", "q", "quit"}
-	bottom.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
+	bottom.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
 
 	room := m.height - headerLines - 2*sepLines - 1 - minPanelLines - strings.Count(bottom.String(), "\n")
 	bottomStr := m.resultBlock(room) + bottom.String()

@@ -49,7 +49,7 @@ func (m *Model) renderWithChrome(content, result string, helpPairs []string) str
 
 	b.WriteString(sep + "\n")
 	b.WriteString(below)
-	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
+	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
 
 	return b.String()
 }
