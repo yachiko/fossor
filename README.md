@@ -124,14 +124,14 @@ fossor ~/work -r --no-fetch
 | `I`         | Unstage selected file          |
 | `c`         | Commit (inline)                |
 | `C`         | Commit (editor)                |
-| `x`         | Restore selected file          |
-| `X`         | Delete selected untracked file |
+| `x`         | Discard selected file's changes (confirms) |
+| `X`         | Delete selected untracked file (confirms) |
 | `U`         | Submodule update --init        |
 | `b`         | Rebase                         |
 | `B`         | Rebase -i                      |
 | `m`         | Merge                          |
 | `z`         | Reset --soft HEAD~1            |
-| `Z`         | Reset --hard HEAD~1            |
+| `Z`         | Reset --hard HEAD~1 (confirms) |
 | `k`         | Cherry-pick                    |
 | `Tab`       | Next tab                       |
 | `1-4`       | Jump to tab                    |
@@ -151,7 +151,7 @@ fossor ~/work -r --no-fetch
 | `Up/Down`   | Navigate stash entries |
 | `PgUp/PgDn` | Scroll stash diff      |
 | `p`         | Pop selected stash     |
-| `d`         | Drop selected stash    |
+| `d`         | Drop selected stash (confirms) |
 
 ### Manage View -- Branches Tab
 
@@ -162,7 +162,7 @@ fossor ~/work -r --no-fetch
 | `n`           | Create new branch    |
 | `r`           | Rename branch        |
 | `d`           | Delete branch (safe) |
-| `D`           | Force delete branch  |
+| `D`           | Force delete branch (confirms) |
 
 ## Development
 

@@ -18,7 +18,7 @@ For finer-grained stash control (multiple entries, apply without pop, drop a spe
 | `Up` / `Down`  | Navigate stash entries              |
 | `PgUp` / `PgDn`| Scroll the diff preview             |
 | `p`            | Pop the selected stash              |
-| `d`            | Drop the selected stash             |
+| `d`            | Drop the selected stash (confirms)  |
 
 The Stash tab shows a diff preview of the highlighted entry on the right.
 
@@ -33,7 +33,7 @@ Press `4` for the **Branches tab**. You'll see every local branch with ahead/beh
 | `n`                  | Create a new branch (prompts for name)     |
 | `r`                  | Rename the selected branch                 |
 | `d`                  | Safe delete (refuses if unmerged)          |
-| `D`                  | Force delete                               |
+| `D`                  | Force delete (confirms)                    |
 
 **Note:** If your working tree is dirty, switching will fail. Either stash (`s` on the Status tab) or commit first.
 
@@ -51,7 +51,7 @@ You're now on the new branch.
 
 1. `4` to open the Branches tab.
 2. Cursor to the experiment branch.
-3. `D` for force delete. Confirms before deleting.
+3. `D` for force delete, then `y` to confirm. Any other key cancels.
 
 ### Recover from "oh no I started a commit on `main`"
 

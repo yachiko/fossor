@@ -42,7 +42,7 @@ func (m *Model) viewBranches() string {
 	// Rows
 	// Extra chrome: top sep(1) + table header(1) + bottom sep(1)
 	tableHeight := m.contentHeight(3*sepLines + 1) // +1 for table header
-	if m.branchInputMode {
+	if m.branchInputMode || m.mode == modeConfirm {
 		tableHeight--
 	}
 	if tableHeight < 1 {
@@ -138,6 +138,8 @@ func (m *Model) viewBranches() string {
 		}
 		b.WriteString("  " + catHeaderStyle.Render(label) + "  " + m.branchInput.View() + "\n")
 	}
+
+	b.WriteString(m.confirmLine())
 
 	// Pad to bottom
 	lines := strings.Count(b.String(), "\n")

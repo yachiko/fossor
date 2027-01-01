@@ -84,8 +84,7 @@ func (m *Model) viewStatus() string {
 
 	switch m.mode {
 	case modeConfirm:
-		action := m.actions[m.pendingIdx]
-		bottom.WriteString(warnStyle.Render(fmt.Sprintf("  Execute %q? This is destructive. (y to confirm, any key to cancel)", action.Name)) + "\n")
+		bottom.WriteString(m.confirmLine())
 	case modeInput:
 		action := m.actions[m.pendingIdx]
 		fmt.Fprintf(&bottom, "  %s\n", action.InputPrompt)

@@ -69,6 +69,10 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashRequest) {
 			return true, nil
 		}
+		if m.mode == modeConfirm && m.confirm.stashRef {
+			m.closeConfirm()
+			m.statusMsg = "stash list reloaded: drop cancelled"
+		}
 		m.stashErr = msg.err
 		m.stashEntries = msg.stashes
 		if m.stashCursor >= len(m.stashEntries) {
@@ -317,19 +321,27 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 	case "x":
 		// Restore selected: git checkout -- <path> (tracked, non-submodule files only)
 		if c, ok := m.selectedChange(); ok && c.Staged != '?' && !c.IsSubmodule {
-			cmds := restoreChangeCmds(m.Repo.Path, c)
-			processes := make([]tea.Cmd, 0, len(cmds))
-			for _, cmd := range cmds {
-				processes = append(processes, tea.ExecProcess(cmd, m.execFinished("restore "+c.DestinationPath)))
+			verb, target := "Discard changes to", c.DestinationPath
+			if c.SourcePath != "" {
+				verb, target = "Discard rename", c.SourcePath+" → "+c.DestinationPath
 			}
-			return tea.Sequence(processes...)
+			return m.askConfirm(confirmation{verb: verb, target: target, accept: func(m *Model) tea.Cmd {
+				cmds := restoreChangeCmds(m.Repo.Path, c)
+				processes := make([]tea.Cmd, 0, len(cmds))
+				for _, cmd := range cmds {
+					processes = append(processes, tea.ExecProcess(cmd, m.execFinished("restore "+c.DestinationPath)))
+				}
+				return tea.Sequence(processes...)
+			}})
 		}
 		return nil
 	case "X":
 		// Delete selected: rm <path> (untracked, non-submodule files only)
 		if c, ok := m.selectedChange(); ok && (c.Staged == '?' || c.Unstaged == '?') && !c.IsSubmodule {
-			cmd := gitPathCmd(m.Repo.Path, []string{"clean", "-d", "-f"}, c.DestinationPath)
-			return tea.ExecProcess(cmd, m.execFinished("delete "+c.DestinationPath))
+			return m.askConfirm(confirmation{verb: "Delete untracked", target: c.DestinationPath, accept: func(m *Model) tea.Cmd {
+				cmd := gitPathCmd(m.Repo.Path, []string{"clean", "-d", "-f"}, c.DestinationPath)
+				return tea.ExecProcess(cmd, m.execFinished("delete "+c.DestinationPath))
+			}})
 		}
 		return nil
 	}
@@ -357,9 +369,15 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 	}
 
 	if action.Dangerous {
-		m.mode = modeConfirm
-		m.pendingIdx = idx
-		return nil
+		return m.askConfirm(confirmation{
+			verb: "Execute", target: action.Name,
+			accept: func(m *Model) tea.Cmd {
+				if action.NeedsInput {
+					return m.openActionInput(idx)
+				}
+				return m.executeAction(action, "")
+			},
+		})
 	}
 
 	if action.UsesSelected {
@@ -371,12 +389,7 @@ func (m *Model) updateStatus(msg tea.KeyMsg) tea.Cmd {
 	}
 
 	if action.NeedsInput {
-		m.mode = modeInput
-		m.pendingIdx = idx
-		m.textInput.Placeholder = action.InputPrompt
-		m.textInput.SetValue("")
-		m.textInput.Focus()
-		return m.textInput.Cursor.BlinkCmd()
+		return m.openActionInput(idx)
 	}
 
 	return m.executeAction(action, "")
@@ -408,9 +421,14 @@ func (m *Model) updateStash(msg tea.KeyMsg) tea.Cmd {
 		}
 	case "d":
 		if len(m.stashEntries) > 0 {
-			ref := m.stashEntries[m.stashCursor].Ref
-			cmd := gitCmd(m.Repo.Path, "stash", "drop", ref)
-			return tea.ExecProcess(cmd, m.execFinished("stash drop "+ref))
+			entry := m.stashEntries[m.stashCursor]
+			return m.askConfirm(confirmation{
+				verb: "Drop", target: entry.Ref + ": " + entry.Message, stashRef: true,
+				accept: func(m *Model) tea.Cmd {
+					cmd := gitCmd(m.Repo.Path, "stash", "drop", entry.Ref)
+					return tea.ExecProcess(cmd, m.execFinished("stash drop "+entry.Ref))
+				},
+			})
 		}
 	}
 	return nil
@@ -497,8 +515,10 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		// Force delete branch
 		if len(m.branches) > 0 && !m.branches[m.branchCursor].IsCurrent {
 			name := m.branches[m.branchCursor].Name
-			cmd := gitRefCmd(m.Repo.Path, []string{"branch", "-D"}, name)
-			return tea.ExecProcess(cmd, m.execFinished("force delete "+name))
+			return m.askConfirm(confirmation{verb: "Force-delete branch", target: name, accept: func(m *Model) tea.Cmd {
+				cmd := gitRefCmd(m.Repo.Path, []string{"branch", "-D"}, name)
+				return tea.ExecProcess(cmd, m.execFinished("force delete "+name))
+			}})
 		}
 	}
 	return nil
@@ -595,27 +615,14 @@ func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
 	return cmd
 }
 
-func (m *Model) updateConfirm(msg tea.Msg) tea.Cmd {
-	kmsg, ok := msg.(tea.KeyMsg)
-	if !ok {
-		return nil
-	}
-	switch kmsg.String() {
-	case "y", "Y":
-		action := m.actions[m.pendingIdx]
-		m.mode = modeNormal
-		if action.NeedsInput {
-			m.mode = modeInput
-			m.textInput.Placeholder = action.InputPrompt
-			m.textInput.SetValue("")
-			m.textInput.Focus()
-			return m.textInput.Cursor.BlinkCmd()
-		}
-		return m.executeAction(action, "")
-	default:
-		m.mode = modeNormal
-		return nil
-	}
+// openActionInput prompts for the text input of the action at idx.
+func (m *Model) openActionInput(idx int) tea.Cmd {
+	m.mode = modeInput
+	m.pendingIdx = idx
+	m.textInput.Placeholder = m.actions[idx].InputPrompt
+	m.textInput.SetValue("")
+	m.textInput.Focus()
+	return m.textInput.Cursor.BlinkCmd()
 }
 
 func (m *Model) updateInput(msg tea.Msg) tea.Cmd {

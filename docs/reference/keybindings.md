@@ -43,8 +43,8 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 | `I`            | Unstage selected file                               |
 | `c`            | Commit (inline editor; `Ctrl+S` to confirm)         |
 | `C`            | Commit via `$EDITOR` (suspends TUI)                 |
-| `x`            | Restore selected file (`git restore`)               |
-| `X`            | Delete selected untracked file                      |
+| `x`            | Discard selected file's changes (`git checkout -- <path>`; destructive; confirms) |
+| `X`            | Delete selected untracked file or directory (destructive; confirms) |
 | `U`            | `git submodule update --init`                       |
 | `b`            | Rebase                                              |
 | `B`            | Interactive rebase (suspends TUI)                   |
@@ -70,7 +70,7 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 | `Up` / `Down`  | Navigate stash entries              |
 | `PgUp` / `PgDn`| Scroll stash diff preview           |
 | `p`            | Pop selected stash                  |
-| `d`            | Drop selected stash                 |
+| `d`            | Drop selected stash (confirms)      |
 
 ## Manage View — Branches Tab
 
@@ -81,7 +81,7 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 | `n`            | Create new branch (prompts for name)       |
 | `r`            | Rename branch                              |
 | `d`            | Safe delete (refuses if unmerged)          |
-| `D`            | Force delete                               |
+| `D`            | Force delete (confirms)                    |
 
 ## Inline Commit Editor
 
@@ -100,9 +100,13 @@ Canonical, complete keybinding reference. The README excerpts the most common on
 
 These prompt for confirmation before running:
 
-- `Z` — `git reset --hard HEAD~1`
-- `X` — delete untracked file
-- `D` (Branches tab) — force-delete branch
+- `Z` (Status tab) — `git reset --hard HEAD~1`
+- `x` (Status tab) — discard the selected file's changes; for a rename, also deletes the new path
+- `X` (Status tab) — delete the selected untracked file or directory
+- `d` (Stash tab) — drop the selected stash
+- `D` (Branches tab) — force-delete the selected branch
+
+The prompt names the affected file, stash, or branch. `y` or `Y` runs the action; any other key cancels it, including `q`, `Esc`, `Tab`, and the tab numbers. `Ctrl+C` still quits. If the stash list reloads while a drop prompt is open, the prompt is cancelled, because `stash@{n}` may then refer to a different stash.
 
 ## See Also
 

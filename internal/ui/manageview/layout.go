@@ -40,12 +40,14 @@ func (m *Model) renderWithChrome(content string, helpPairs []string) string {
 
 	// Pad to push bottom separator + status bar to the bottom
 	lines := strings.Count(b.String(), "\n")
-	target := m.height - headerLines - statusBarLines - sepLines
+	confirm := m.confirmLine()
+	target := m.height - headerLines - statusBarLines - sepLines - strings.Count(confirm, "\n")
 	for i := lines; i < target; i++ {
 		b.WriteString("\n")
 	}
 
 	b.WriteString(sep + "\n")
+	b.WriteString(confirm)
 	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusMsg))
 
 	return b.String()
