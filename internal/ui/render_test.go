@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -168,4 +169,28 @@ func TestNoSpinnerAfterDiscovery(t *testing.T) {
 	// A tick already in flight must not bring the spinner back.
 	a.Update(tick)
 	assertNoSpinner(t, a)
+}
+
+func TestLongOperationErrorKeepsFrameHeight(t *testing.T) {
+	const height = 20
+	a := newScanningApp(t)
+	a.Update(tea.WindowSizeMsg{Width: 120, Height: height})
+	a.Update(common.StatusMsg{Text: "ok"})
+	want := lipgloss.Height(a.View())
+	if want > height {
+		t.Fatalf("frame with a short status is %d lines, terminal has %d", want, height)
+	}
+
+	stderr := "error: " + strings.Repeat("cannot pull with rebase ", 20) + "\nhint: commit or stash them.\n: exit status 1"
+	a.Update(common.OperationResultMsg{RepoName: "alpha", Op: "pull", Err: errors.New(stderr)})
+	for _, width := range []int{80, 120, 200} {
+		a.Update(tea.WindowSizeMsg{Width: width, Height: height})
+		if got := lipgloss.Height(a.View()); got != want {
+			t.Errorf("width %d: frame is %d lines, want %d as with a short status", width, got, want)
+		}
+		line := renderedRow(t, a, "pull alpha: error:")
+		if strings.Contains(line, "?") || !strings.Contains(line, "…") {
+			t.Errorf("width %d: status line = %q, want truncated first line", width, line)
+		}
+	}
 }
