@@ -11,6 +11,9 @@ import (
 
 const (
 	confirmHint = " (y to confirm, any key to cancel)"
+	// confirmShortHint replaces confirmHint on terminals too narrow for both the
+	// full hint and the prompt itself.
+	confirmShortHint = " (y to confirm)"
 	// confirmMinTarget keeps some of the target visible on narrow terminals.
 	confirmMinTarget = 8
 )
@@ -20,7 +23,8 @@ const (
 // opens, so a list reload cannot redirect it to another item.
 type confirmation struct {
 	verb   string // text before the quoted target, e.g. "Force-delete branch"
-	target string // raw (unsanitized) file path, stash, branch or action name
+	target string // raw (unsanitized) file path, stash, branch or action name; "" for none
+	detail string // text after the target, before the question mark
 	accept func(*Model) tea.Cmd
 
 	// stashRef marks a target addressed by its position in the stash list. The
@@ -61,13 +65,21 @@ func (m *Model) confirmLine() string {
 	if m.mode != modeConfirm {
 		return ""
 	}
-	before := "  " + m.confirm.verb + ` "`
-	after := `"?` + confirmHint
-
+	before, after := "  "+m.confirm.verb, m.confirm.detail+"?"
 	// Sanitize keeps tabs, whose terminal width is unpredictable.
 	target := strings.ReplaceAll(git.Sanitize(m.confirm.target), "\t", " ")
-	room := max(m.width-lipgloss.Width(before)-lipgloss.Width(after), confirmMinTarget)
-	line := before + truncateMiddle(target, room) + after
+	minTarget := 0
+	if target != "" {
+		before, after = before+` "`, `"`+after
+		minTarget = min(lipgloss.Width(target), confirmMinTarget)
+	}
+	room := m.width - lipgloss.Width(before) - lipgloss.Width(after)
+	hint := confirmHint
+	if room-lipgloss.Width(hint) < minTarget {
+		hint = confirmShortHint
+	}
+	room = max(room-lipgloss.Width(hint), minTarget)
+	line := before + truncateMiddle(target, room) + after + hint
 	return warnStyle.MaxWidth(m.width).Render(line) + "\n"
 }
 

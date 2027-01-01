@@ -49,7 +49,7 @@ type Model struct {
 
 	changesRequest, diffRequest, commitsRequest, remoteRequest   uint64
 	repoRequest, stashRequest, stashDiffRequest, branchesRequest uint64
-	stagedDiffRequest                                            uint64
+	stagedDiffRequest, locksRequest                              uint64
 
 	activeTab int
 

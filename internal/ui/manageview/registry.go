@@ -199,6 +199,14 @@ func AllActions() []Action {
 			},
 		},
 		{
+			Key:       lockKey,
+			Name:      "remove locks",
+			Category:  CatHistory,
+			Dangerous: true,
+			Enabled:   always,
+			BuildCmd:  nil, // handled specially — looks for lock files first
+		},
+		{
 			Key:         "k",
 			Name:        "cherry-pick",
 			Category:    CatHistory,

@@ -166,7 +166,7 @@ func (m *Model) renderActionGrid() string {
 			if action.Category != cat {
 				continue
 			}
-			enabled := action.Enabled(m.Repo) && (m.verified || action.Name == "pull" || action.Name == "fetch")
+			enabled := action.Enabled(m.Repo) && (m.verified || action.Name == "pull" || action.Name == "fetch" || action.Key == lockKey)
 			if enabled {
 				ks := enabledKeyStyle
 				if action.Dangerous {

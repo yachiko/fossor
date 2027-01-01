@@ -77,8 +77,13 @@ func (m *Model) viewStatus() string {
 		actionLabel := lipgloss.NewStyle().Foreground(common.ColorAccent).Render(git.Sanitize(m.lastAction))
 		if m.lastErr != nil {
 			fmt.Fprintf(&bottom, "  %s: %s\n", actionLabel, lipgloss.NewStyle().Foreground(common.ColorRed).Render(git.Sanitize(m.lastErr.Error())))
+			bottom.WriteString(lockHint(m.lastErr))
 		} else {
-			fmt.Fprintf(&bottom, "  %s: %s\n", actionLabel, lipgloss.NewStyle().Foreground(common.ColorGreen).Render("done"))
+			result := "done"
+			if m.lastOutput != "" {
+				result = git.Sanitize(m.lastOutput)
+			}
+			fmt.Fprintf(&bottom, "  %s: %s\n", actionLabel, lipgloss.NewStyle().Foreground(common.ColorGreen).Render(result))
 		}
 	}
 
@@ -120,7 +125,7 @@ func (m *Model) viewStatus() string {
 	fileList.WriteString(catHeaderStyle.Render(fmt.Sprintf("Changes (%d)", len(m.changes))) + "\n")
 
 	if m.changesErr != nil {
-		fileList.WriteString(errorStyle.Render("  "+m.changesErr.Error()) + "\n")
+		fileList.WriteString(errorStyle.Render("  "+m.changesErr.Error()) + "\n" + lockHint(m.changesErr))
 	} else if len(m.changes) == 0 {
 		fileList.WriteString(disabledStyle.Render("  (clean)") + "\n")
 	} else {

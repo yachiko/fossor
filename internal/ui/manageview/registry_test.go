@@ -14,9 +14,9 @@ import (
 func TestAllActions(t *testing.T) {
 	actions := AllActions()
 
-	t.Run("returns 19 actions", func(t *testing.T) {
-		if len(actions) != 19 {
-			t.Errorf("expected 19 actions, got %d", len(actions))
+	t.Run("returns 20 actions", func(t *testing.T) {
+		if len(actions) != 20 {
+			t.Errorf("expected 20 actions, got %d", len(actions))
 		}
 	})
 
@@ -44,11 +44,11 @@ func TestAllActions(t *testing.T) {
 		}
 	})
 
-	t.Run("BuildCmd non-nil for all except commit inline (key c)", func(t *testing.T) {
+	t.Run("BuildCmd non-nil for all except commit inline (key c) and remove locks (key L)", func(t *testing.T) {
 		for _, a := range actions {
-			if a.Key == "c" {
+			if a.Key == "c" || a.Key == lockKey {
 				if a.BuildCmd != nil {
-					t.Errorf("action 'c' (commit) should have nil BuildCmd")
+					t.Errorf("action %q (%s) should have nil BuildCmd", a.Key, a.Name)
 				}
 			} else {
 				if a.BuildCmd == nil {
