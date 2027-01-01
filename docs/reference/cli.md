@@ -45,9 +45,37 @@ No flag changes these rules. To list repositories inside another repository, see
 | Variable             | Effect                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `FOSSOR_OPEN_CMD`    | Fallback for `--open-cmd` when the flag is unset. See [open-in-editor how-to](../how-to/open-in-editor.md).         |
-| `FOSSOR_DEBUG`       | When set to `1`, enables the debug log at `~/.cache/fossor/debug.log`. Other values have no effect.                  |
+| `FOSSOR_DEBUG`       | When set to `1`, records scan timings and lock recoveries in the [debug log](#debug-log). Other values have no effect. |
 | `EDITOR`             | Used by `C` (commit via editor) and `B` (interactive rebase) when Fossor suspends the TUI and hands off to `git`.   |
 | `PATH`               | Must contain the `git` binary.                                                                                       |
+
+## Debug Log
+
+`FOSSOR_DEBUG=1` appends to `~/.cache/fossor/debug.log`. Only you can read the file. At start-up, a log larger than 5 MiB is renamed to `debug.log.1`, replacing the previous one.
+
+Each scan adds one line per item, in the form `<time> scan=<id> event=<event> <key>=<value> …`. Lines appear when the local phase ends, when the scan ends and when Fossor quits.
+
+| Event            | Written for             | Keys                                                                                                          |
+| ---------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `scan-start`     | the scan                | `root`, `recursive`, `fetch`, `cached_rows`, `local_workers`, `fetch_workers`, `git_version`                  |
+| `walk`           | the search for repos    | `walk_ms`, `worker_wait_ms`, `dirs`, `files`, `repos`                                                         |
+| `repo`           | each repo found         | `path`, `result`, `status_ms`, `git_processes`                                                                |
+| `local-summary`  | the local phase         | `wall_ms`, `status_sum_ms`, `ui_wait_ms`, `repos`, `rejected`, `failed`                                       |
+| `fetch`          | each group of checkouts that shares a fetch | `path`, `remote`, `host`, `members`, `result`, `queue_wait_ms`, `fetch_ms`, `query_ms`    |
+| `remote-summary` | the remote phase        | `wall_ms`, `fetch_sum_ms`, `query_sum_ms`, `queue_wait_max_ms`, `reread_sum_ms`, `ui_wait_ms`, `rereads`, `groups`, `fetched`, `failed`, `skipped_fresh`, `skipped_host`, `no_remote`, `superseded`, `cancelled` |
+| `slowest`        | up to five repos per phase | `phase`, `rank`, `took_ms`, `path`                                                                         |
+| `scan-end`       | the scan                | `result`, `local_ms`, `total_ms`                                                                              |
+
+- Keys ending in `_ms` are durations in milliseconds. Those ending in `_sum_ms`, and `ui_wait_ms`, add up parallel work, so they can exceed `wall_ms`.
+- `worker_wait_ms` is the part of `walk_ms` spent waiting for a free status worker. `ui_wait_ms` is the time workers waited for the screen to accept a result.
+- In `fetch`, `path` is the checkout that fetched for its group, and `query_ms` the request for the remote's default branch. Keys that do not apply, such as `host` for a local remote or `fetch_ms` without a fetch, are left out.
+- The `result` of a `repo` is `ok`, `rejected` (not listed, such as a submodule), `error` or `cancelled`.
+- The `result` of a `fetch` is `ok`, `timeout`, `error`, `skipped-fresh` (fetched in the last five minutes), `skipped-host` (the host did not respond before), `no-remote`, `superseded` (by an action of yours) or `cancelled`. In `remote-summary`, `failed` counts both `timeout` and `error`.
+- Values with spaces or quotes are written as quoted strings. Control characters are replaced by `?`.
+
+The log contains paths, remote names and host names, but no remote URLs, credentials, error messages, file contents, commit messages or author names. A URL used in place of a remote name appears as `(url)`.
+
+To interpret a log, see [Find out why a scan is slow](../how-to/find-slow-scans.md).
 
 ## Exit Codes
 
@@ -84,3 +112,4 @@ fossor --version
 - [Status states reference](status-states.md)
 - [Troubleshooting reference](troubleshooting.md)
 - [Open-in-editor how-to](../how-to/open-in-editor.md)
+- [Find out why a scan is slow](../how-to/find-slow-scans.md)

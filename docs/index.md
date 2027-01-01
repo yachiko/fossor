@@ -20,6 +20,7 @@ Single hub for all Fossor documentation following the Diátaxis framework.
 - [Bulk operations across many repos](how-to/bulk-operations.md)
 - [Manage stashes and branches](how-to/manage-stashes-and-branches.md)
 - [Open a repo in an external editor](how-to/open-in-editor.md)
+- [Find out why a scan is slow](how-to/find-slow-scans.md)
 
 ### Reference
 - [Keybindings](reference/keybindings.md) — all shortcuts on every screen

@@ -51,6 +51,10 @@ If repos are missing below a directory that isn't a working repository, check it
 
 Submodules are never listed. See the [CLI reference](cli.md#recursive-scan) for the exact rules.
 
+## Starting Is Slow
+
+Fossor can record where a scan spends its time: `FOSSOR_DEBUG=1 fossor ~/code`. See [Find out why a scan is slow](../how-to/find-slow-scans.md) for how to read the result.
+
 ## Ahead / Behind Looks Out of Date Right After Starting
 
 Discovery does not repeat a fetch it made less than five minutes ago, so commits pushed to the remote since then are not shown yet. Press `f` to fetch the selected repo or `F` to fetch all of them. See [Design choices](../explanation/design-choices.md#recent-fetches-are-not-repeated) for the reasoning.
@@ -125,5 +129,6 @@ echo $TERM
 ## See Also
 
 - [CLI reference](cli.md) (for env vars including `FOSSOR_DEBUG`)
+- [Find out why a scan is slow](../how-to/find-slow-scans.md)
 - [Status states reference](status-states.md)
 - [Architecture explanation](../explanation/architecture.md)

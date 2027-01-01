@@ -39,6 +39,7 @@ var rootCmd = &cobra.Command{
 			resolvedOpenCmd = os.Getenv("FOSSOR_OPEN_CMD")
 		}
 
+		defer git.StartDebugLog()()
 		git.ReportIgnoredEnv(cmd.ErrOrStderr())
 
 		g := git.NewExecGit()

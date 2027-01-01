@@ -287,7 +287,7 @@ func TestDiscoverSkipsDefaultBranchQueryToDeadOrigin(t *testing.T) {
 	for range unresponsiveAfter {
 		hosts.observe("origin.example", context.DeadlineExceeded)
 	}
-	outcome := fetchFamily(context.Background(), checkout{repo: RepoInfo{Path: path}, remote: "fork"}, g, nil, hosts, &defaultBranchConfirmation{})
+	outcome := fetchFamily(context.Background(), checkout{repo: RepoInfo{Path: path}, remote: "fork"}, g, nil, hosts, &defaultBranchConfirmation{}, nil)
 	if outcome.fetchErr != nil || outcome.fetchedAt.IsZero() || g.remoteDefaultCalls != 0 {
 		t.Errorf("outcome = %+v, queries = %d; want fork fetched and no query", outcome, g.remoteDefaultCalls)
 	}
@@ -390,7 +390,7 @@ func TestDispatchRefreshesRegroupsWrongGuess(t *testing.T) {
 	input := make(chan checkout)
 	fetched := make(chan familyFetched)
 	jobs := make(chan refreshJob)
-	go dispatchRefreshes(ctx, input, fetched, jobs, nil)
+	go dispatchRefreshes(ctx, input, fetched, jobs, nil, nil)
 	member := func(branch, remote string, guessed bool) checkout {
 		return checkout{repo: RepoInfo{Path: "/" + branch, Branch: branch, CommonGitDir: "/family"}, remote: remote, guessed: guessed}
 	}
@@ -439,7 +439,7 @@ func TestDispatchRefreshesRegroupsGuessesBehindCertainLeader(t *testing.T) {
 	fetched := make(chan familyFetched)
 	jobs := make(chan refreshJob)
 	results := make(chan DiscoveryResult)
-	go dispatchRefreshes(ctx, input, fetched, jobs, results)
+	go dispatchRefreshes(ctx, input, fetched, jobs, results, nil)
 	leader := checkout{repo: RepoInfo{Path: "/a", Branch: "a", CommonGitDir: "/family"}, remote: "origin"}
 	input <- leader
 	<-jobs
