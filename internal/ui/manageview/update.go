@@ -212,6 +212,12 @@ func (m *Model) updateNormal(msg tea.Msg) tea.Cmd {
 		return nil
 	}
 
+	// An open branch-name input owns the keyboard: route to it before the global
+	// keys and the verified guard, or they would swallow what the user types.
+	if m.branchInputMode {
+		return m.updateBranches(kmsg)
+	}
+
 	key := kmsg.String()
 
 	// Global keys
