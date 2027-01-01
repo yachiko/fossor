@@ -97,6 +97,7 @@ type Model struct {
 	spinner      string // current rendered spinner frame
 	batch        batch
 	verification map[string]VerificationState
+	remoteErrors map[string]string // reasons of RemoteError rows; written with verification
 	collapsed    map[string]bool
 	ctx          context.Context
 	bulkBatch    uint64 // identity of the latest bulk operation
@@ -140,6 +141,7 @@ func New(g git.Git, rootDir, openCmd string, coordinators ...*git.OperationCoord
 		searchText:   ti,
 		index:        make(map[string]int),
 		verification: make(map[string]VerificationState),
+		remoteErrors: make(map[string]string),
 		collapsed:    make(map[string]bool),
 		ctx:          context.Background(),
 	}
@@ -266,18 +268,47 @@ func (m *Model) reindex() {
 // AddCachedRepo hydrates a persisted row without treating it as live state.
 func (m *Model) AddCachedRepo(repo git.RepoInfo) {
 	m.UpdateRepo(repo)
-	m.verification[repo.Path] = Unverified
+	m.recordVerification(repo.Path, Unverified, "")
 }
 
+// SetVerification sets the state of the row at path. Use SetRemoteError for a
+// RemoteError whose reason is known.
 func (m *Model) SetVerification(path string, state VerificationState) {
+	m.setVerification(path, state, "")
+}
+
+// SetRemoteError marks the row at path as RemoteError because of reason, which
+// is shown while the row is selected.
+func (m *Model) SetRemoteError(path, reason string) {
+	m.setVerification(path, RemoteError, reason)
+}
+
+// RemoteErrorReason returns why the row at path is in RemoteError, or "" if it
+// is not or the reason is unknown.
+func (m *Model) RemoteErrorReason(path string) string {
+	return m.remoteErrors[path]
+}
+
+// recordVerification is the only place that writes a row's state and reason, so
+// that a reason exists only for the RemoteError it explains.
+func (m *Model) recordVerification(path string, state VerificationState, reason string) {
+	m.verification[path] = state
+	if state == RemoteError && reason != "" {
+		m.remoteErrors[path] = reason
+	} else {
+		delete(m.remoteErrors, path)
+	}
+}
+
+func (m *Model) setVerification(path string, state VerificationState, reason string) {
 	previous, known := m.verification[path]
 	// Filter membership depends on verification; unfiltered rows are unaffected.
 	if known && previous == state || !m.filtering() {
-		m.verification[path] = state
+		m.recordVerification(path, state, reason)
 		return
 	}
 	m.change(path, false, []string{m.Repo(path).CoordinatorKey()}, func() {
-		m.verification[path] = state
+		m.recordVerification(path, state, reason)
 	})
 }
 
@@ -291,6 +322,7 @@ func (m *Model) Prune(paths map[string]bool) {
 				kept = append(kept, repo)
 			} else {
 				delete(m.verification, repo.Path)
+				delete(m.remoteErrors, repo.Path)
 			}
 		}
 		m.Repos = kept

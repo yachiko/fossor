@@ -64,6 +64,19 @@ This happens when Fossor hands off to `git` for an interactive command (`C`, `B`
 
 If all else fails, `Ctrl+C` will exit the suspended git command, then Fossor will redraw.
 
+## A Repo Says `remote error`
+
+The last fetch or pull of that repo failed. Select the row on the main screen: the status bar shows the reason, for example:
+
+| Reason                                                     | What to check                                                   |
+| ---------------------------------------------------------- | --------------------------------------------------------------- |
+| `Authentication failed for …`, `Permission denied (publickey)` | Credentials, see [below](#permission-denied-on-git-fetch).  |
+| `Could not resolve host: …`, `Connection timed out`        | Network, VPN, or whether the host is up.                        |
+| `repository … not found`                                   | Whether the repository was moved or deleted, or access revoked. |
+| `git fetch timed out`                                      | The remote did not finish in time. Retry with `f`.              |
+
+Press `f` to retry one repo or `F` to retry all visible ones. If the reason is cut off or not specific enough, widen the terminal or run `git -C <repo> fetch` to see Git's full output.
+
 ## Permission Denied on `git fetch`
 
 Fossor doesn't manage credentials — it inherits your environment. Confirm your credentials work outside the TUI:

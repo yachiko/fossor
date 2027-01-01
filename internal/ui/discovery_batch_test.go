@@ -223,7 +223,7 @@ func randomScan(rng *rand.Rand) (cached []git.RepoInfo, steps []step) {
 		case 0:
 			remote.Skipped = true
 		case 1:
-			remote.Repo, remote.FetchErr = local.Repo, errOffline
+			remote.Repo, remote.FetchErr = local.Repo, fmt.Errorf("fetch of %s failed", local.Path)
 		default:
 			remote.Repo = repo(i)
 			remote.Repo.DefaultBranch, remote.Repo.DefaultBranchCheckedAt = "trunk", confirmedAt
@@ -252,6 +252,7 @@ func randomScan(rng *rand.Rand) (cached []git.RepoInfo, steps []step) {
 			s.update = &common.RepoUpdatedMsg{Repo: repo(rng.IntN(30)), Source: common.RepoUpdateUserAction, Revision: uint64(rng.IntN(4))}
 			s.update.Verified = rng.IntN(3) == 0
 			s.update.RemoteError = !s.update.Verified && rng.IntN(2) == 0
+			s.update.Err = fmt.Errorf("update %d failed", len(steps))
 		}
 		steps = append(steps, s)
 	}
@@ -289,7 +290,7 @@ func playScan(t *testing.T, seed uint64, size int) []string {
 	snapshot := func(where string) {
 		log = append(log, "--- "+where)
 		for _, r := range a.mainScreen.Repos {
-			log = append(log, fmt.Sprintf("row %s verification=%v", row(r), a.mainScreen.Verification(r.Path)))
+			log = append(log, fmt.Sprintf("row %s verification=%v reason=%q", row(r), a.mainScreen.Verification(r.Path), a.mainScreen.RemoteErrorReason(r.Path)))
 		}
 		selected, ok := a.mainScreen.SelectedRepo()
 		log = append(log, fmt.Sprintf("selected %q %v", selected.Path, ok),
