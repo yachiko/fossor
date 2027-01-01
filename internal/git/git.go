@@ -30,7 +30,14 @@ type Git interface {
 	GetStashDiff(ctx context.Context, path, ref string) (string, error)
 	GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error)
 	GetLog(ctx context.Context, path string, n int) ([]CommitInfo, error)
+	// Fetch is the user's fetch: a bare `git fetch`, so Git picks the remote.
 	Fetch(ctx context.Context, path string) error
+	// FetchRemote fetches one configured remote in the background.
+	FetchRemote(ctx context.Context, path, remote string) error
+	// RemoteURL returns the URL Git contacts for remote, or ErrNoSuchRemote.
+	RemoteURL(ctx context.Context, path, remote string) (string, error)
+	// RemoteConfig reads what decides which remote a bare `git fetch` contacts.
+	RemoteConfig(ctx context.Context, path string) (RemoteConfig, error)
 	Pull(ctx context.Context, path string) (string, error)
 	Push(ctx context.Context, path string) (string, error)
 	RunCommand(ctx context.Context, path string, args ...string) (string, error)
@@ -79,11 +86,6 @@ func runGitOnce(ctx context.Context, path string, args ...string) (string, error
 	return strings.TrimSpace(out), err
 }
 
-// BackgroundRemoteTimeout bounds remote operations nobody explicitly asked
-// for, so an unresponsive remote cannot leave a refresh pending forever.
-// User-initiated fetch, pull and push are never cut short.
-const BackgroundRemoteTimeout = 2 * time.Minute
-
 // hardeningOptions close two ways for a repository's own config to run a
 // command during a scan: a core.fsmonitor hook runs on every status, and an
 // ext:: remote URL runs its command on every fetch once the same config allows
@@ -114,11 +116,24 @@ func runGitRawOnce(ctx context.Context, path string, args ...string) (string, er
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return stdout.String(), fmt.Errorf("git %s timed out: %w", args[0], ctx.Err())
+			return stdout.String(), fmt.Errorf("git %s timed out: %w", subcommand(args), ctx.Err())
 		}
 		return stdout.String(), fmt.Errorf("%s: %w", strings.TrimSpace(stderr.String()), err)
 	}
 	return stdout.String(), nil
+}
+
+// subcommand returns the Git command in args, skipping global options.
+func subcommand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-c" || args[i] == "-C":
+			i++ // its value
+		case !strings.HasPrefix(args[i], "-"):
+			return args[i]
+		}
+	}
+	return "command"
 }
 
 // Sanitize makes untrusted text safe for terminal display. It preserves valid
@@ -310,9 +325,7 @@ var ErrNoRemoteHEAD = errors.New("remote HEAD symref not found")
 // changing any local refs.
 func (g *ExecGit) GetRemoteDefaultBranch(ctx context.Context, path string) (string, error) {
 	// Only discovery queries this, so it is always background work.
-	ctx, cancel := context.WithTimeout(ctx, BackgroundRemoteTimeout)
-	defer cancel()
-	out, err := g.run(ctx, path, "ls-remote", "--symref", "origin", "HEAD")
+	out, err := g.run(ctx, path, slices.Concat(stallOptions, []string{"ls-remote", "--symref", "origin", "HEAD"})...)
 	if err != nil {
 		return "", err
 	}
@@ -747,6 +760,41 @@ func (g *ExecGit) GetLog(ctx context.Context, path string, n int) ([]CommitInfo,
 func (g *ExecGit) Fetch(ctx context.Context, path string) error {
 	_, err := g.run(ctx, path, "fetch", "--prune")
 	return err
+}
+
+func (g *ExecGit) FetchRemote(ctx context.Context, path, remote string) error {
+	// Remote names come from the repository's config; -- keeps them from being options.
+	_, err := g.run(ctx, path, slices.Concat(stallOptions, []string{"fetch", "--prune", "--", remote})...)
+	return err
+}
+
+// ErrNoSuchRemote reports a remote name that the repository does not configure.
+var ErrNoSuchRemote = errors.New("no such remote")
+
+// RemoteURL applies url.<base>.insteadOf, so the URL names the host contacted.
+func (g *ExecGit) RemoteURL(ctx context.Context, path, remote string) (string, error) {
+	out, err := g.run(ctx, path, "remote", "get-url", "--", remote)
+	if err != nil {
+		// Git before 2.30 has no distinct exit status, only the message.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 2 || strings.Contains(err.Error(), "No such remote") {
+			return "", fmt.Errorf("%w: %w", ErrNoSuchRemote, err)
+		}
+		return "", err
+	}
+	return out, nil
+}
+
+func (g *ExecGit) RemoteConfig(ctx context.Context, path string) (RemoteConfig, error) {
+	out, err := g.runRaw(ctx, path, "config", "--null", "--get-regexp", `^(remote\..*\..*|branch\..*\.remote)$`)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return RemoteConfig{}, nil // no key matches
+		}
+		return RemoteConfig{}, err
+	}
+	return parseRemoteConfig(out), nil
 }
 
 func (g *ExecGit) Pull(ctx context.Context, path string) (string, error) {

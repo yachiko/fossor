@@ -71,6 +71,16 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 - Mitigation: `f` / `F` and pull always contact the remote. There is deliberately no flag for the window.
 - Why Fossor's own record: `FETCH_HEAD` is per worktree, and its modification time tells neither which remote was fetched nor whether the fetch was complete. The cost is that fetches made outside discovery go unnoticed and may be repeated once.
 
+## Unresponsive Hosts Are Skipped
+
+**Choice**: Once two background calls to a host have timed out without a success in between, the rest of the scan does not contact that host. Its remaining rows show `remote error`.
+
+- Pros: An unreachable host costs one or two timeouts (30 seconds each) instead of one for every 16 repos on it, and repos on other hosts get the fetch workers sooner.
+- Cons: A host that recovers during the scan may still have repos skipped.
+- Mitigation: `f` / `F` always contact the remote, a fetch already in flight that succeeds lifts the block, and the next scan starts afresh.
+- Why only timeouts count: A rejected login or a missing repository fails within a second and may affect only one repo.
+- Why no limit per host: Most trees have many repos on one fast host, which such a limit would slow down. Fetches that started before the second timeout therefore run to their own limit.
+
 ## Recursive Scan Stops at Repositories
 
 **Choice**: With `-r`, a directory that contains `.git` is treated as a repository and never searched for more. The scanned directory itself is the only exception.
@@ -125,6 +135,7 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 | CLI framework       | Cobra                                   | Free `--version` / `--help`      | Binary-size cost             | Stable      |
 | Discovery           | Streaming via channel                   | Live feedback                    | More UI churn                | Stable      |
 | Discovery fetch     | Skipped if under five minutes old       | Fast restarts                    | Remote state can lag briefly | Stable      |
+| Unresponsive hosts  | Skipped after two timeouts              | Scans end soon when a host is down | Recovery needs `f` or a new scan | Stable |
 | Recursive scan      | Stops at each repo below the root       | Working trees are never walked   | Nested repos not listed      | Stable      |
 | Bulk parallelism    | Capped at 8                             | Predictable on big trees         | Slower on huge networks      | Provisional |
 | Stale-lock recovery | Auto, behind mtime + `lsof` gates       | Self-heals after git crashes     | Requires `lsof` for full safety | Stable    |

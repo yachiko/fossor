@@ -45,6 +45,16 @@ Submodules are never listed. See the [CLI reference](cli.md#recursive-scan) for 
 
 Discovery does not repeat a fetch it made less than five minutes ago, so commits pushed to the remote since then are not shown yet. Press `f` to fetch the selected repo or `F` to fetch all of them. See [Design choices](../explanation/design-choices.md#recent-fetches-are-not-repeated) for the reasoning.
 
+## Many Repos Show `remote error` at Once
+
+Their host probably did not respond: a VPN is down, a server is off, or a firewall drops the packets. A scan gives each fetch 30 seconds. Once two calls to the same host have timed out without a success in between, it skips the fetches still queued for that host ("host did not respond, fetch skipped") and marks those rows `remote error` too. Repos on other hosts are still fetched.
+
+A skipped repo has nothing wrong with it; only its `Ahead` / `Behind` may be out of date. Once the host is reachable again, press `f` to fetch the selected repo or `F` to fetch all of them. These fetches are always attempted and have no time limit. The next scan starts afresh as well.
+
+Errors that come back quickly, such as a failed login or a missing repository, never cause other repos to be skipped.
+
+A large fetch can also hit the 30-second limit on a working host. Fetch that repo once with `f`.
+
 ## `fossor: command not found` After `go install`
 
 `go install` puts binaries in `$(go env GOBIN)`, which defaults to `~/go/bin`. Ensure that directory is on your `PATH`:

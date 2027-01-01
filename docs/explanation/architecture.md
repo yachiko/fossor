@@ -61,8 +61,12 @@ Each local worker calls `Git.GetRepoInfo`, which runs:
 
 Unless `--no-fetch` is used, each local result then goes to a scheduler, which queues the network work for the fetch workers. Linked worktrees of one repository share their refs, so network commands are shared too:
 
-- `git fetch --prune` runs once per repository and remote, in the first checkout to arrive whose branch tracks that remote (`origin` when it has no upstream)
+- `git remote get-url <remote>` and `git fetch --prune -- <remote>` run once per repository and remote, in the first checkout to arrive that uses that remote
 - `git ls-remote --symref origin HEAD` runs at most once per repository, and only when the checkout that would run it has not had its default branch confirmed against the remote in the last 24 hours
+
+The remote is the one a plain `git fetch` would contact: the upstream's remote or `branch.<name>.remote` (`.`, the repository itself, for a local upstream), otherwise the repository's only remote, otherwise `origin`. The status output names it for a branch with an upstream. For other checkouts, and when no remote has that name, one `git config --get-regexp` per repository settles it.
+
+If that remote does not exist, there is no fetch and no second status read, and the rows become verified: there is nothing remote to compare with. Without `origin` there is no `ls-remote`, as the default branch is always `origin`'s.
 
 Nothing is queued for a repository and remote that discovery already fetched within the last five minutes ([rationale](design-choices.md#recent-fetches-are-not-repeated)). The first checkout to arrive decides this from its record in the [discovery cache](#discovery-cache): a successful fetch of the same remote, less than five minutes old. Its siblings follow that decision, whatever their own records say. Their rows become verified without a network call or a second status read; only a checkout whose first read failed is read again.
 
@@ -82,7 +86,7 @@ The Tea `Cmd` that wraps the channel is re-issued on every received message, so 
 - Background `git` calls go through `exec.CommandContext` so they respect cancellation when the app shuts down. Commands built with `git.Command` for the manage view do not.
 - Background `git` calls override two repository settings that can run commands, `core.fsmonitor` and `protocol.ext.allow`. See [Repository Trust Boundary](../../SECURITY.md#repository-trust-boundary) for what this does and does not cover.
 - Background `git` runs without a controlling terminal (its own session on Linux/macOS) and with `GIT_TERMINAL_PROMPT=0`, so credential and SSH passphrase prompts fail instead of drawing over the TUI; SSH agents and credential helpers still work. Interactive handoffs (`tea.ExecProcess`) keep the terminal.
-- Remote work nobody explicitly asked for — discovery fetches, auto-refresh fetches, the remote default-branch query — is bounded by a 2-minute timeout and then reported as a remote error. User-initiated fetch, pull and push are not time-limited.
+- Remote work nobody explicitly asked for — discovery fetches, auto-refresh fetches, the remote default-branch query — is bounded: 30 seconds for a fetch and 15 seconds for the query. An HTTP(S) transfer is also abandoned when it stays below 1,000 bytes/s for 10 seconds. A fetch that hits either limit is reported as a remote error; a failed query keeps the known default branch. Once two calls to one host have timed out without a success in between, the scan stops contacting that host ([rationale](design-choices.md#unresponsive-hosts-are-skipped)). User-initiated fetch, pull and push are not time-limited.
 - Status reads use `--no-optional-locks`, so they never take `index.lock` from a Git command the user is running elsewhere.
 
 ## Stale Lock Recovery

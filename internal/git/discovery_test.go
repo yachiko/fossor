@@ -14,6 +14,11 @@ import (
 type discoveryTestGit struct {
 	mu                 sync.Mutex
 	fetched            []string
+	fetchedRemotes     []string                                  // parallel to fetched
+	remoteURL          func(path, remote string) (string, error) // nil: every remote exists, without a host
+	remoteConfig       RemoteConfig                              // of every repository
+	remoteConfigErr    error
+	remoteConfigReads  int
 	fetchErr           map[string]error
 	infoErr            map[string]error
 	infoHook           func(string)
@@ -75,9 +80,25 @@ func (g *discoveryTestGit) GetBranches(context.Context, string, string) ([]Branc
 func (g *discoveryTestGit) GetLog(context.Context, string, int) ([]CommitInfo, error) {
 	return nil, nil
 }
-func (g *discoveryTestGit) Fetch(_ context.Context, path string) error {
+func (g *discoveryTestGit) Fetch(context.Context, string) error {
+	return errors.New("background fetches must name their remote")
+}
+func (g *discoveryTestGit) RemoteURL(_ context.Context, path, remote string) (string, error) {
+	if g.remoteURL == nil {
+		return "", nil
+	}
+	return g.remoteURL(path, remote)
+}
+func (g *discoveryTestGit) RemoteConfig(context.Context, string) (RemoteConfig, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.remoteConfigReads++
+	return g.remoteConfig, g.remoteConfigErr
+}
+func (g *discoveryTestGit) FetchRemote(_ context.Context, path, remote string) error {
 	g.mu.Lock()
 	g.fetched = append(g.fetched, path)
+	g.fetchedRemotes = append(g.fetchedRemotes, remote)
 	hook := g.fetchHook
 	err := g.fetchErr[path]
 	g.mu.Unlock()
@@ -360,7 +381,7 @@ func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
 
 // refreshRepo runs a lone checkout's refresh the way a fetch worker does.
 func refreshRepo(ctx context.Context, local RepoInfo, g Git, coordinator *OperationCoordinator) DiscoveryResult {
-	return refreshMember(ctx, local, g, fetchFamily(ctx, local, g, coordinator, &defaultBranchConfirmation{}))
+	return refreshMember(ctx, local, g, fetchFamily(ctx, newCheckout(ctx, g, newRemoteConfigs(), local), g, coordinator, newHostHealth(), &defaultBranchConfirmation{}))
 }
 
 func TestRefreshRepoOnlyRereadsStatus(t *testing.T) {

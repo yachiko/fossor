@@ -24,6 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Discovery fetches once per repository and remote instead of once per checkout. Linked worktrees whose branches track the same remote share a single `git fetch`, and all worktrees of a repository share one default-branch query, so a repository with many worktrees no longer delays the scan.
 - `-r` / `--recursive` stops at each repository it finds instead of walking its working tree, which makes recursive scans faster. Clones and linked worktrees located inside another repository are no longer listed; worktrees located next to their repository still are. The scanned directory itself is exempt: if it is a repository, it is listed and the directories below it are still scanned.
 - Discovery no longer repeats a fetch it made less than five minutes ago, so reopening Fossor shows verified rows without waiting for the network. `Ahead` / `Behind` can therefore be up to five minutes behind the remote right after launch; `f` / `F` always fetch.
+- Background refreshes run no `git fetch` and no `git ls-remote` where a plain `git fetch` would find no remote to contact: a repository without remotes, or a checkout without an upstream among several remotes of which none is called `origin`. Its row is verified without network access, because there is nothing remote to compare with.
+- Background remote calls give up on an unresponsive remote sooner: a fetch after 30 seconds and the default-branch query after 15 seconds (both were two minutes), and an HTTP(S) transfer as soon as it stays below 1,000 bytes/s for 10 seconds. `f`, `F`, `p` and `P` still have no time limit.
+- Once background calls to a host have timed out twice without a success in between, the scan skips the fetches still queued for that host and marks their rows `remote error`. Previously 40 repositories on an unreachable host kept a scan running for six minutes.
+
+### Fixed
+- Background fetches name their remote, so the one Fossor groups checkouts by, contacts and records is always the same. It is the remote a plain `git fetch` would pick, including a repository's only remote when that is not called `origin`. `fetch.all` no longer affects background fetches; `f` / `F` still run a plain `git fetch --prune`.
+- Timeout errors name the operation that timed out, such as `fetch from origin timed out after 30s`, instead of a Git option.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.
