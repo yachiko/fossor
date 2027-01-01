@@ -418,14 +418,14 @@ func (g *ExecGit) GetBranches(ctx context.Context, path, defaultBranch string) (
 		return nil, err
 	}
 
-	// The equals form keeps a poisoned ref name from being parsed as an option.
-	mergedOut, mergedErr := g.run(ctx, path, "branch", "--merged="+defaultBranch)
+	// Not `git branch --merged`: it decorates names, for example with "+" when
+	// another worktree has the branch checked out. The equals form keeps a
+	// poisoned ref name from being parsed as an option.
+	mergedOut, mergedErr := g.run(ctx, path, "for-each-ref", "--merged="+defaultBranch, "--format=%(refname:short)", "refs/heads/")
 	merged := make(map[string]bool)
 	if mergedErr == nil {
 		for _, line := range strings.Split(mergedOut, "\n") {
-			if name := strings.TrimSpace(strings.TrimPrefix(line, "*")); name != "" {
-				merged[name] = true
-			}
+			merged[line] = true
 		}
 	}
 

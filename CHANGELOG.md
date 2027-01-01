@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The hint that `L` checks lock files now appears when an action fails because of a lock file.
 - Discarding a rename is one action that stops at the first step that fails. Discarding a staged rename, which git refuses, used to be reported as done.
 - Loading a diff no longer updates the index, whose lock could make an action running at the same time fail.
+- The Merged column of the Branches tab is now right for a branch that is checked out in another worktree. Such a branch was always shown as not merged.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
