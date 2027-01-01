@@ -3,7 +3,9 @@ package git
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"testing"
 )
@@ -80,5 +82,28 @@ func TestSummarySkipsHeadings(t *testing.T) {
 		if got := out.Summary(); got != want {
 			t.Errorf("summary = %q, want %q", got, want)
 		}
+	}
+}
+
+// Diffs are loaded while local actions run, so they must not take index.lock.
+func TestDiffLeavesTheIndexAlone(t *testing.T) {
+	r := newDiffRepo(t)
+	r.write("file.txt", "a\n")
+	r.commitAll()
+	index := filepath.Join(r.dir, ".git", "index")
+	r.write("file.txt", "a\n") // same content, other timestamps
+	before, err := os.Stat(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.g.GetFileDiff(context.Background(), r.dir, ChangeInfo{Staged: ' ', Unstaged: 'M', DestinationPath: "file.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !os.SameFile(before, after) {
+		t.Error("the diff replaced the index")
 	}
 }

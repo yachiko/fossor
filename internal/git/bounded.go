@@ -51,19 +51,23 @@ func (d Diff) Truncated() bool {
 // diff limits and then kills Git, which is not an error. When ctx ends first,
 // the error wraps ctx.Err().
 func (g *ExecGit) runDiff(ctx context.Context, path string, args ...string) (Diff, error) {
+	command := args[0]
 	runCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	out := &diffWriter{
 		maxLines: MaxDiffLines, maxBytes: MaxDiffBytes, maxLineBytes: MaxDiffLineBytes,
 		stop: stop,
 	}
+	// Without this, diffing the working tree also updates the index, and the lock
+	// that takes can make a local action running at the same time fail.
+	args = append([]string{"-c", "diff.autoRefreshIndex=false"}, args...)
 	err := runGitTo(runCtx, out, path, args...)
 	if out.stoppedAt != DiffLimitNone {
 		err = nil // the exit status only describes how Git was stopped
 	}
 	if ctxErr := ctx.Err(); ctxErr != nil && (err != nil || out.stoppedAt != DiffLimitNone) {
 		// A killed process reports only its signal.
-		err = fmt.Errorf("git %s: %w", args[0], ctxErr)
+		err = fmt.Errorf("git %s: %w", command, ctxErr)
 	}
 	return out.diff(), err
 }
