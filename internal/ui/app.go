@@ -173,36 +173,15 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 
 	case common.RepoDiscoveredMsg:
-		if msg.Local {
-			a.discovered++
-			if !a.noFetch {
-				a.refreshTotal++
-			}
-			repo := msg.Repo
-			superseded := a.discoverySuperseded(repo.Path, msg.DiscoveryGeneration)
-			if superseded {
-				// A user action has already read this row, possibly later than
-				// this result, so the row and the cache keep that status.
-				repo = a.mainScreen.Repo(repo.Path).KeepConfirmedDefault(repo)
-			}
-			a.storeRow(repo)
-			if !superseded || a.mainScreen.Verification(repo.Path) == mainscreen.Unverified {
-				if a.noFetch {
-					a.mainScreen.SetVerification(repo.Path, mainscreen.Verified)
-				} else {
-					// Local status is fresh; only ahead/behind await the fetch.
-					a.mainScreen.SetVerification(repo.Path, mainscreen.Checking)
-				}
-			}
-			a.syncManageWithRow(repo.Path)
-			a.mainScreen.SetProgress(a.scanStatus())
-			return a, waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
-		}
-		cmd := a.handleRemoteResult(msg)
 		if msg.FollowUp {
-			return a, cmd
+			return a, a.handleRemoteResult(msg)
 		}
-		return a, tea.Batch(waitForDiscovery(msg.Ch, msg.DiscoveryGeneration), cmd)
+		return a, a.handleDiscoveryBatch(common.DiscoveryBatchMsg{
+			Results: []common.RepoDiscoveredMsg{msg}, DiscoveryGeneration: msg.DiscoveryGeneration, Ch: msg.Ch,
+		})
+
+	case common.DiscoveryBatchMsg:
+		return a, a.handleDiscoveryBatch(msg)
 
 	case fetchTurnMsg:
 		return a, a.handleFetchTurn(msg)
@@ -212,6 +191,12 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.saveCacheCmd()
 
 	case common.DiscoveryCompleteMsg:
+		if msg.DiscoveryGeneration != a.discoveryGeneration {
+			if msg.LocalDone {
+				return a, waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
+			}
+			return a, nil
+		}
 		if msg.LocalDone && !a.cancelled {
 			a.finishLocalScan()
 			if !a.noFetch {
@@ -357,10 +342,12 @@ func (a *App) startDiscovery() tea.Cmd {
 	ctx, cancel := context.WithCancel(a.appCtx)
 	a.cancelCtx = cancel
 	cachedRepos := make(map[string]git.RepoInfo)
-	for _, repo := range git.LoadDiscoveryCache(a.rootDir, a.recursive) {
-		cachedRepos[repo.Path] = repo
-		a.mainScreen.AddCachedRepo(repo)
-	}
+	a.mainScreen.Batch(func() {
+		for _, repo := range git.LoadDiscoveryCache(a.rootDir, a.recursive) {
+			cachedRepos[repo.Path] = repo
+			a.mainScreen.AddCachedRepo(repo)
+		}
+	})
 
 	opts := git.DiscoveryOptions{
 		RootDir:     a.rootDir,
@@ -373,6 +360,55 @@ func (a *App) startDiscovery() tea.Cmd {
 
 	ch := git.Discover(ctx, opts)
 	return waitForDiscovery(ch, a.discoveryGeneration)
+}
+
+// handleDiscoveryBatch applies discovery results in order, updating the table
+// once, and continues with what comes after them. Results of an earlier scan are
+// dropped, but still received, so that its workers are not blocked.
+func (a *App) handleDiscoveryBatch(msg common.DiscoveryBatchMsg) tea.Cmd {
+	var cmds []tea.Cmd
+	if msg.DiscoveryGeneration == a.discoveryGeneration {
+		a.mainScreen.Batch(func() {
+			for _, result := range msg.Results {
+				if result.Local {
+					a.applyLocalResult(result)
+				} else {
+					cmds = append(cmds, a.handleRemoteResult(result))
+				}
+			}
+		})
+	}
+	next := waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
+	if msg.End != nil {
+		_, next = a.Update(*msg.End)
+	}
+	return tea.Batch(append(cmds, next)...)
+}
+
+// applyLocalResult shows the local status of a repository found by the scan.
+func (a *App) applyLocalResult(msg common.RepoDiscoveredMsg) {
+	a.discovered++
+	if !a.noFetch {
+		a.refreshTotal++
+	}
+	repo := msg.Repo
+	superseded := a.discoverySuperseded(repo.Path, msg.DiscoveryGeneration)
+	if superseded {
+		// A user action has already read this row, possibly later than
+		// this result, so the row and the cache keep that status.
+		repo = a.mainScreen.Repo(repo.Path).KeepConfirmedDefault(repo)
+	}
+	a.storeRow(repo)
+	if !superseded || a.mainScreen.Verification(repo.Path) == mainscreen.Unverified {
+		if a.noFetch {
+			a.mainScreen.SetVerification(repo.Path, mainscreen.Verified)
+		} else {
+			// Local status is fresh; only ahead/behind await the fetch.
+			a.mainScreen.SetVerification(repo.Path, mainscreen.Checking)
+		}
+	}
+	a.syncManageWithRow(repo.Path)
+	a.mainScreen.SetProgress(a.scanStatus())
 }
 
 // syncManageWithRow passes what the row at path knows about the remote, its
@@ -536,20 +572,45 @@ func (a *App) scheduleClearStatus() tea.Cmd {
 	})
 }
 
-// waitForDiscovery reads one result from the channel and returns it as a message.
-func waitForDiscovery(ch <-chan git.DiscoveryResult, generations ...uint64) tea.Cmd {
-	generation := uint64(0)
-	if len(generations) > 0 {
-		generation = generations[0]
-	}
-	return func() tea.Msg {
-		result, ok := <-ch
-		if !ok {
-			return common.DiscoveryCompleteMsg{Complete: true, DiscoveryGeneration: generation}
+// maxDiscoveryBatch bounds the results delivered in one message, so that applying
+// them does not delay key presses noticeably.
+const maxDiscoveryBatch = 256
+
+// waitForDiscovery waits for the next discovery result and returns it as a
+// message, together with all others that are already queued.
+func waitForDiscovery(ch <-chan git.DiscoveryResult, generation uint64) tea.Cmd {
+	return func() tea.Msg { return receiveDiscovery(ch, generation, maxDiscoveryBatch) }
+}
+
+// receiveDiscovery blocks only for the first result. A batch ends early at the
+// end of the local scan or of discovery. Something received alone is returned as
+// its own message.
+func receiveDiscovery(ch <-chan git.DiscoveryResult, generation uint64, limit int) tea.Msg {
+	batch := common.DiscoveryBatchMsg{DiscoveryGeneration: generation, Ch: ch}
+	result, ok := <-ch
+	for queued := true; queued; {
+		switch {
+		case !ok:
+			batch.End = &common.DiscoveryCompleteMsg{Complete: true, DiscoveryGeneration: generation}
+		case result.LocalDone:
+			batch.End = &common.DiscoveryCompleteMsg{LocalDone: true, DiscoveryGeneration: generation, Ch: ch}
+		default:
+			batch.Results = append(batch.Results, common.RepoDiscoveredMsg{Repo: result.Repo, FetchErr: result.FetchErr, Path: result.Path, Skipped: result.Skipped, Revision: result.Revision, DiscoveryGeneration: generation, Local: result.Local, Ch: ch})
 		}
-		if result.LocalDone {
-			return common.DiscoveryCompleteMsg{LocalDone: true, DiscoveryGeneration: generation, Ch: ch}
+		if batch.End != nil || len(batch.Results) >= limit {
+			break
 		}
-		return common.RepoDiscoveredMsg{Repo: result.Repo, FetchErr: result.FetchErr, Path: result.Path, Skipped: result.Skipped, Revision: result.Revision, DiscoveryGeneration: generation, Local: result.Local, Ch: ch}
+		select {
+		case result, ok = <-ch:
+		default:
+			queued = false
+		}
 	}
+	switch {
+	case len(batch.Results) == 0:
+		return *batch.End
+	case len(batch.Results) == 1 && batch.End == nil:
+		return batch.Results[0]
+	}
+	return batch
 }

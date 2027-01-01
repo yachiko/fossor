@@ -121,6 +121,7 @@ func (m *Model) toggleSelectedGroup() bool {
 	}
 	key := rows[m.cursor].groupKey
 	m.collapsed[key] = !m.collapsed[key]
+	m.rows = nil
 	m.clampCursor()
 	return true
 }

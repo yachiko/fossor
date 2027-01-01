@@ -6,8 +6,8 @@ High-level flow (happy path):
 
 1. `cmd.Execute()` resolves the root directory and constructs the `ui.App` Bubble Tea model.
 2. `App.Init()` starts the discovery pipeline in a goroutine, kicks the spinner, and (unless `--no-auto-refresh`) schedules the 30-second refresh tick.
-3. Discovery walks the selected directory, streams each `.git` candidate to local status workers as it is found, excludes submodules, and streams `RepoDiscoveredMsg` back through a Bubble Tea command.
-4. Each message lands in `App.Update`, which forwards to `mainscreen.UpdateRepo` to grow the table live.
+3. Discovery walks the selected directory, streams each `.git` candidate to local status workers as it is found, excludes submodules, and streams the results back through a Bubble Tea command, as `RepoDiscoveredMsg` or, when several are queued, one `DiscoveryBatchMsg`.
+4. Each message lands in `App.Update`, which applies its results through `mainscreen.UpdateRepo` to grow the table live.
 5. The user navigates with the keybindings; pressing `Enter` constructs a `manageview.Model` and switches screens.
 6. The manage view loads commits / stash / branches lazily as tabs are entered, and renders the Status tab from `git status --porcelain` + `git diff` output.
 7. Actions that need terminal access (commit editor, `rebase -i`, conflict resolution) suspend the TUI via `tea.ExecProcess` and hand the terminal to `git`.
@@ -35,6 +35,7 @@ Fossor follows the Elm-architecture pattern that Bubble Tea encodes:
 Cross-screen state flows through messages in `internal/ui/common/messages.go`:
 
 - `RepoDiscoveredMsg` — one repo's initial info is in.
+- `DiscoveryBatchMsg` — several discovery results that were queued together, in order.
 - `DiscoveryCompleteMsg` — channel closed; scan done.
 - `RepoUpdatedMsg` — a repo's state changed (post-refresh or post-action).
 - `SwitchToManageMsg` / `SwitchToMainMsg` — screen transitions.
@@ -64,7 +65,7 @@ Unless `--no-fetch` is used, each local result is then queued for a fetch worker
 
 Every checkout then runs `git status --porcelain=v2 --branch` via `Git.RefreshStatus` (identity is retained) and applies its remote's fetch error and the shared default branch. Checkouts that arrive during their remote's fetch wait in the scheduler without occupying a fetch worker; later ones reuse its result.
 
-The Tea `Cmd` that wraps the channel is re-issued on every received message, so the UI streams one repo per turn until the channel closes.
+The Tea `Cmd` that wraps the channel is re-issued on every received message until the channel closes. It waits for one result and takes up to 255 more that are already queued, so a lone result is shown at once while a burst becomes one message. The app applies the results of a message in order inside `mainscreen.Model.Batch`, which sorts, filters and restores the selection once at the end; the outcome is the same as applying them one by one. Results of an earlier scan are received but dropped.
 
 A user action can overtake the remote result of its repository. `internal/ui/reconcile.go` settles such rows:
 
