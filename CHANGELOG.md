@@ -33,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `Enter` on an empty branch name, or on an unchanged one when renaming, says why nothing happens and keeps the input open. An unchanged name was passed to git, which reported success.
 - The manage view no longer crashes when the terminal is narrower than 4 columns, which some report for a moment while starting or being resized. From 80×24 up it is never taller than the terminal; wide characters, the selected branch and a help line that needs two rows used to push its top off the screen.
 - Messages that the manage view shows about itself, such as `commit: empty message` or a failed refresh, disappear after 3 seconds like all others. They stayed until something replaced them. The timer of an older message no longer removes one of the manage view before its time, and the notice that lock files were found stays until they are reviewed or an action ends.
+- Errors of several lines in the manage view no longer show `?` in place of line breaks. The file, stash, commit and branch lists and the diffs show up to 4 lines; the status line shows the one that explains the error best, cut to the width of the terminal, and the rest appears where the result of an action does.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

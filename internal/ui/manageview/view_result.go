@@ -23,6 +23,7 @@ const (
 func (m *Model) showResult(action, output string, err error) {
 	m.lastAction, m.lastOutput, m.lastErr = action, output, err
 	m.resultTab = m.activeTab
+	m.failedLoad = ""
 }
 
 // resultBlock renders the outcome of the last action on at most room lines, but
@@ -52,27 +53,53 @@ func (m *Model) resultBlock(room int) string {
 		}
 		room--
 	}
-	lines, omitted := git.ErrorLines(m.lastErr, max(1, min(room, maxErrorLines)))
-	if len(lines) == 0 {
-		lines = []string{"failed"}
-	}
 	var b strings.Builder
-	for i, line := range lines {
-		prefix, width := head, firstWidth
+	for i, line := range errorLines(m.lastErr, room, firstWidth, m.width-4) {
+		prefix := head
 		if i > 0 {
-			prefix, width = "    ", m.width-4
+			prefix = "    "
 		}
-		more := ""
-		if i == len(lines)-1 && omitted > 0 {
-			more = fmt.Sprintf(" (+%d lines)", omitted)
-		}
-		text := truncateEnd(plainLine(line), width-len(more)) + more
-		b.WriteString(fit.Render(prefix+errorStyle.Render(text)) + "\n")
+		b.WriteString(fit.Render(prefix+errorStyle.Render(line)) + "\n")
 	}
 	if hint != "" {
 		b.WriteString(fit.Render(strings.TrimSuffix(hint, "\n")) + "\n")
 	}
 	return b.String()
+}
+
+// errorLines returns what is shown of an error: at most room lines, but at least
+// one, safe to display and cut to the width of the first and of the other lines.
+func errorLines(err error, room, firstWidth, width int) []string {
+	lines, omitted := git.ErrorLines(err, max(1, min(room, maxErrorLines)))
+	if len(lines) == 0 {
+		lines = []string{"failed"}
+	}
+	for i, line := range lines {
+		if i > 0 {
+			firstWidth = width
+		}
+		more := ""
+		if i == len(lines)-1 && omitted > 0 {
+			more = fmt.Sprintf(" (+%d lines)", omitted)
+		}
+		lines[i] = truncateEnd(plainLine(line), firstWidth-len(more)) + more
+	}
+	return lines
+}
+
+// listError renders the error of a tab that is one wide list, on at most room
+// lines.
+func (m *Model) listError(err error, room int) string {
+	const retry = " (ctrl+r to retry)"
+	lines := errorLines(err, room, m.width-2-len(retry), m.width-4)
+	lines[0] += retry
+	return errorStyle.Render("  "+strings.Join(lines, "\n    ")) + "\n"
+}
+
+// columnError renders the error of a list or diff in a column, which wraps it.
+func columnError(err error) string {
+	const uncut = 1 << 20
+	return errorStyle.Render("  "+strings.Join(errorLines(err, maxErrorLines, uncut, uncut), "\n  ")) + "\n"
 }
 
 // tabResult is resultBlock for the tabs other than Status, where chrome lines
@@ -95,14 +122,17 @@ func (m *Model) statusText() string {
 	if m.branchInputMode && m.branchInputNote != "" {
 		return m.branchInputNote
 	}
+	room := m.width - 2 // the bar has padding
 	if m.running == "" {
-		if m.statusMsg == "" {
-			return m.notice
+		text := m.statusMsg
+		if text == "" {
+			text = m.notice
 		}
-		return m.statusMsg
+		// The application may pass an error of several lines on.
+		return truncateEnd(plainLine(firstLine(text)), room)
 	}
 	const before, after = "running ", "…"
-	room := m.width - 2 - lipgloss.Width(before+after) // the bar has padding
+	room -= lipgloss.Width(before + after)
 	return before + truncateMiddle(plainLine(m.running), max(room, 3)) + after
 }
 

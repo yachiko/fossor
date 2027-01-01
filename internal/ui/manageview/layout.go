@@ -81,8 +81,8 @@ func (m *Model) helpPairs() []string {
 	}
 }
 
-// statusBar renders the message and the help keys. Both wrap when they are wider
-// than the terminal.
+// statusBar renders the message and the help keys. The help wraps when it is wider
+// than the terminal, and so does the note of the branch-name input.
 func (m *Model) statusBar() string {
 	return components.StatusBar(m.width, m.helpPairs(), m.statusText())
 }

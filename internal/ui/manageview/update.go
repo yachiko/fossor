@@ -101,9 +101,10 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.notify("refresh: " + msg.err.Error())
+			m.reportLoadError("refresh", msg.err)
 			return true, nil
 		}
+		m.dropLoadError("refresh")
 		reload := m.UpdateRepo(msg.repo)
 		if msg.verified || msg.remoteError {
 			m.verified = msg.verified
@@ -169,9 +170,10 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		if msg.err != nil {
-			m.notify("remote: " + msg.err.Error())
+			m.reportLoadError("remote", msg.err)
 			return true, nil
 		}
+		m.dropLoadError("remote")
 		m.remote = msg.remote
 		return true, nil
 	case stashDiffLoadedMsg:
@@ -212,9 +214,10 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil // the view is closing; nothing failed
 		}
 		if msg.err != nil {
-			m.notify("staged diff: " + msg.err.Error())
+			m.reportLoadError("staged diff", msg.err)
 			return true, nil
 		}
+		m.dropLoadError("staged diff")
 		showDiff(&m.commitDiffView, msg.content)
 		return true, nil
 	}

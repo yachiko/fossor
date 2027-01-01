@@ -53,7 +53,7 @@ func (m *Model) viewBranches() string {
 	}
 
 	if m.branchesErr != nil {
-		b.WriteString(errorStyle.Render("  "+git.Sanitize(m.branchesErr.Error())) + " (ctrl+r to retry)\n")
+		b.WriteString(m.listError(m.branchesErr, tableHeight))
 	} else if !m.branchesLoaded {
 		b.WriteString(disabledStyle.Render("  loading...") + "\n")
 	} else if len(m.branches) == 0 {

@@ -49,9 +49,12 @@ func (m *Model) findLocks() tea.Cmd {
 
 func (m *Model) handleLocksFound(msg locksFoundMsg) {
 	m.notice = ""
+	if msg.err != nil {
+		m.reportLoadError("lock files", msg.err)
+		return
+	}
+	m.dropLoadError("lock files")
 	switch {
-	case msg.err != nil:
-		m.notify("lock files: " + msg.err.Error())
 	case len(msg.locks) == 0:
 		m.notify("no lock files found")
 	case m.mode != modeNormal || m.activeTab != TabStatus || m.running != "":

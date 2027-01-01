@@ -80,7 +80,8 @@ type Model struct {
 	lastAction string
 	lastOutput string
 	lastErr    error
-	resultTab  int // tab that shows it besides Status
+	resultTab  int    // tab that shows it besides Status
+	failedLoad string // load whose error is shown instead, see reportLoadError
 	stashErr   error
 
 	// Commit mode

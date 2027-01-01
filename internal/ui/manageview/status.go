@@ -4,6 +4,8 @@ import (
 	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
+
+	"github.com/yachiko/fossor/internal/git"
 )
 
 // The status line shows, in this order: the running action, the note of the
@@ -51,4 +53,28 @@ func (m *Model) statusTimer() tea.Cmd {
 	m.statusTimerDue = false
 	expired := statusExpiredMsg{session: m.sessionID, seq: m.statusSeq}
 	return tea.Tick(statusDuration, func(time.Time) tea.Msg { return expired })
+}
+
+// reportLoadError says on the status line, in the line that explains it best,
+// why a load without a panel of its own failed. An error of several lines is
+// also shown in full in place of the last action's result, unless that is an
+// error itself: the user may still have to act on it.
+func (m *Model) reportLoadError(load string, err error) {
+	lines, omitted := git.ErrorLines(err, 1)
+	if len(lines) == 0 {
+		lines = []string{"failed"}
+	}
+	m.notify(load + ": " + lines[0])
+	m.dropLoadError(load)
+	if omitted > 0 && (m.lastErr == nil || m.failedLoad != "") {
+		m.showResult(load, "", err)
+		m.failedLoad = load
+	}
+}
+
+// dropLoadError removes what reportLoadError left of an earlier failure of load.
+func (m *Model) dropLoadError(load string) {
+	if m.failedLoad == load {
+		m.showResult("", "", nil)
+	}
 }
