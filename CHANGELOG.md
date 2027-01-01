@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - CodeQL workflow (`security-and-quality` query pack) running on push, PR, and a weekly schedule.
 - Discovery fetches once per repository and remote instead of once per checkout. Linked worktrees whose branches track the same remote share a single `git fetch`, and all worktrees of a repository share one default-branch query, so a repository with many worktrees no longer delays the scan.
 - The repo list stays responsive while large directories are scanned: results that arrive together are applied and drawn once instead of one by one, and cached rows appear faster at startup. Rows with equal values no longer swap places on every update when the list is sorted in descending order.
+- A repo marked `remote error` stays usable for local work: `d` and `D` switch it to its default branch, and its manage view accepts every key instead of only pull and fetch. Being offline or off VPN, or a single failed auto-refresh, no longer locks a repo. The mark and its reason stay until a pull or fetch succeeds. Only `stale` rows, which the scan has not read yet, are still locked.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.

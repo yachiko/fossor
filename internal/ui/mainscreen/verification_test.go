@@ -1,6 +1,7 @@
 package mainscreen
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -168,5 +169,59 @@ func TestCheckingRowIsDimmedAsAWhole(t *testing.T) {
 				t.Errorf("%s row: %q is not faint in %q", name, cell, line)
 			}
 		}
+	}
+}
+
+func TestPermissionsByVerificationState(t *testing.T) {
+	for state, want := range map[VerificationState]bool{
+		Unverified: false, Verified: true, RemoteError: true, Checking: true,
+	} {
+		m := New(nil, "", "")
+		repo := git.RepoInfo{Path: "/repo", Name: "repo", Branch: "topic", DefaultBranch: "main"}
+		m.UpdateRepo(repo)
+		m.SetVerification(repo.Path, state)
+		if got := m.IsActionable(repo); got != want {
+			t.Errorf("state %v: actionable = %v, want %v", state, got, want)
+		}
+		if got := m.switchDefaultSelected() != nil; got != want {
+			t.Errorf("state %v: d allowed = %v, want %v", state, got, want)
+		}
+		for key, cmd := range map[string]tea.Cmd{"D": m.switchDefaultAll(), "P": m.pullAll(), "F": m.fetchAll()} {
+			// Without an eligible row, the command only reports that.
+			_, refused := cmd().(common.StatusMsg)
+			if refused == want {
+				t.Errorf("state %v: %s allowed = %v, want %v", state, key, !refused, want)
+			}
+		}
+	}
+}
+
+func TestRemoteErrorRowRendering(t *testing.T) {
+	profile := lipgloss.ColorProfile()
+	lipgloss.SetColorProfile(termenv.ANSI256)
+	t.Cleanup(func() { lipgloss.SetColorProfile(profile) })
+
+	m := New(nil, "", "")
+	m.SetSize(100, 20)
+	for _, name := range []string{"alpha", "beta"} {
+		repo := git.RepoInfo{Path: "/" + name, Name: name, Branch: "topic", DefaultBranch: "main", Status: git.StatusNonDefault, Ahead: 1, Behind: 2, Changes: 3}
+		m.UpdateRepo(repo)
+		m.SetRemoteError(repo.Path, "offline")
+	}
+	var rows []string
+	for _, line := range strings.Split(m.View(), "\n") {
+		if strings.Contains(line, "remote error") {
+			rows = append(rows, line)
+		}
+	}
+	want := []string{
+		"\x1b[38;5;203;48;5;59m  alpha                                topic                      1       2         3 remote error  \x1b[0m",
+		"  beta                                 topic                      1       2         3 \x1b[38;5;203mremote error\x1b[0m  ",
+	}
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows = %q, want %q", rows, want)
+	}
+	if !strings.Contains(m.View(), "alpha: offline") {
+		t.Error("reason of the selected row is not shown")
 	}
 }

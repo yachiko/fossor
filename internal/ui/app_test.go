@@ -75,14 +75,15 @@ func TestOpenManageViewReceivesDiscoveryVerification(t *testing.T) {
 	}
 }
 
-func TestManageViewIsUsableWhileFetchIsPending(t *testing.T) {
+func TestManageViewIsLockedOnlyUntilRowIsRead(t *testing.T) {
 	for _, tc := range []struct {
 		state    mainscreen.VerificationState
 		unlocked bool
 	}{
 		{mainscreen.Unverified, false},
 		{mainscreen.Checking, true},
-		{mainscreen.RemoteError, false},
+		{mainscreen.Verified, true},
+		{mainscreen.RemoteError, true},
 	} {
 		a := NewApp(nil, t.TempDir(), false, false, true, "")
 		repo := git.RepoInfo{Path: "/repo", Name: "repo"}

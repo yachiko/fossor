@@ -77,6 +77,12 @@ The last fetch or pull of that repo failed. Select the row on the main screen: t
 
 Press `f` to retry one repo or `F` to retry all visible ones. If the reason is cut off or not specific enough, widen the terminal or run `git -C <repo> fetch` to see Git's full output.
 
+### Working Offline or Off VPN
+
+A `remote error` does not lock the repo: switching branches, staging, committing, stashing and every tab of the manage view keep working. Only operations that contact the remote fail. `Ahead` / `Behind` show the state of the last successful fetch.
+
+You do not need `--no-fetch` for this. It only avoids the failing fetches during the scan, and the `remote error` marks they leave.
+
 ## Permission Denied on `git fetch`
 
 Fossor doesn't manage credentials — it inherits your environment. Confirm your credentials work outside the TUI:

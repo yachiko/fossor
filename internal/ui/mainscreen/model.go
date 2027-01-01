@@ -46,29 +46,30 @@ func (f FilterMode) String() string {
 	return "All"
 }
 
-// VerificationState is UI metadata, deliberately separate from git.RepoStatus.
+// VerificationState says how much of a row this scan has confirmed. It is UI
+// metadata, deliberately separate from git.RepoStatus.
 type VerificationState int
 
 const (
-	// Unverified rows come from the discovery cache and have not been read yet.
+	// Unverified rows come from the discovery cache and have not been read yet:
+	// nothing they show can be relied on.
 	Unverified VerificationState = iota
+	// Verified rows have fresh local status and no failed or pending fetch.
 	Verified
+	// RemoteError rows have fresh local status, but their latest fetch or pull
+	// failed, so the remote-tracking refs and ahead/behind may be outdated.
 	RemoteError
 	// Checking rows have fresh local status while their remote refresh runs;
 	// only ahead/behind may still change.
 	Checking
 )
 
-// Actionable reports whether local state is fresh enough to act on. Remote
-// operations bring their own fetch, so a pending refresh does not block them.
+// Actionable reports whether this scan has read the row's local state. That is
+// all it takes to switch branches, to use the manage view without restrictions
+// and to be included in a bulk pull or fetch, so only Unverified rows are
+// excluded. The remote does not matter: local work does not need it, and remote
+// operations contact it themselves, which is also how a RemoteError is resolved.
 func (s VerificationState) Actionable() bool {
-	return s == Verified || s == Checking
-}
-
-// RemoteActionable reports whether a bulk pull or fetch may include the row.
-// Only rows not read by this scan yet are excluded: a remote error says nothing
-// against the local state, and repeating the operation is how it is resolved.
-func (s VerificationState) RemoteActionable() bool {
 	return s != Unverified
 }
 

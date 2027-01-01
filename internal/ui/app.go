@@ -303,6 +303,11 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case screenManage:
 		if a.manageModel != nil {
 			if handled, cmd := a.manageModel.HandleInternalMsg(msg); handled {
+				// The view locks itself when its own pull or fetch fails. Undo that
+				// at once, or keys pressed before the row is updated would be lost.
+				if a.mainScreen.Verification(a.manageModel.Repo.Path).Actionable() {
+					a.manageModel.SetVerified(true)
+				}
 				return a, cmd
 			}
 			cmd := a.manageModel.Update(msg)
