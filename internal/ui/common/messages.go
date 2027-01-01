@@ -104,8 +104,8 @@ type SwitchToMainMsg struct{}
 // QuitMsg requests an application-level shutdown so active background work is canceled.
 type QuitMsg struct{}
 
-// Severity ranks transient status messages. While an Error is within its display
-// time, an Info message waits for it to clear instead of replacing it.
+// Severity ranks transient status messages. An Info message does
+// not replace an Error before it clears or a key press acknowledges it.
 type Severity int
 
 const (

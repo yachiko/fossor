@@ -20,7 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The periodic auto-refresh now updates the `remote error` state of the selected repo: a success clears it and a failure sets it with its reason, without a status message. Previously the outcome was ignored, so a row could stay marked for the rest of the session although its remote was reachable again. With `--no-fetch`, auto-refresh still leaves the state alone.
 - The main screen uses the full height of the terminal: the key help sits on the last line and the table shows one more row. Resizing keeps the selected row in view.
 - Lines of the main screen no longer wrap and push the table out of place in terminals narrower than about 76 columns, or with long worktree group names at any width. As the terminal narrows, `Branch` shrinks first, then `Changes`, `Ahead`, `Behind` and `Branch` disappear; the name and the status stay. Names with wide or combining characters no longer shift the columns after them.
-- `Scan complete` and other informational messages no longer replace an error that is still being displayed; the latest one appears once the error clears. A newer error is shown at once.
+- `Scan complete` and other informational messages no longer replace an error that is still being displayed; the latest one appears once the error clears or you press a key. A newer error is shown at once.
 - The status bar shows that a scan is running from the first frame on, instead of staying empty until the first repo is found.
 - Bulk pull, fetch and switch say why there is nothing to do. `D` no longer claims that all visible repos are on their default branch when the scan has not read them yet, and all three distinguish that case from an empty list.
 

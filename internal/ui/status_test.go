@@ -308,3 +308,107 @@ func TestErrorSources(t *testing.T) {
 		})
 	}
 }
+
+// pressUnused presses a key without any effect of its own on either screen.
+func pressUnused(a *App) (clearMsg tea.Msg, scheduled bool) {
+	return send(a, tea.KeyMsg{Type: tea.KeyF12})
+}
+
+func TestKeyPressAcknowledgesError(t *testing.T) {
+	a := newIdleApp(t)
+	clearError := mustSchedule(t, a, failedPull)
+	pressUnused(a)
+	assertExactStatus(t, a, "pull alpha: conflict")
+
+	// A retry is visible at once, and the old error's timer leaves it alone.
+	a.Update(common.StatusMsg{Text: "Pulling alpha..."})
+	assertExactStatus(t, a, "Pulling alpha...")
+	a.Update(clearError)
+	assertExactStatus(t, a, "Pulling alpha...")
+
+	// The next error is protected again, until the next key press.
+	mustSchedule(t, a, failedPull)
+	a.Update(common.StatusMsg{Text: "note"})
+	assertExactStatus(t, a, "pull alpha: conflict")
+	pressUnused(a)
+	assertExactStatus(t, a, "note")
+}
+
+func TestAcknowledgedErrorStillExpires(t *testing.T) {
+	a := newIdleApp(t)
+	clearError := mustSchedule(t, a, failedPull)
+	pressUnused(a)
+	a.Update(clearError)
+	assertExactStatus(t, a, "")
+}
+
+func TestScanCompleteReplacesAcknowledgedError(t *testing.T) {
+	a := newScanningApp(t)
+	instantStatusClear(t)
+	mustSchedule(t, a, failedPull)
+	pressUnused(a)
+	mustSchedule(t, a, common.DiscoveryCompleteMsg{Complete: true})
+	assertExactStatus(t, a, "Scan complete: 1 repos")
+}
+
+func TestKeyPressShowsWaitingMessageAndStillActs(t *testing.T) {
+	a := newIdleApp(t)
+	clearError := mustSchedule(t, a, failedPull)
+	a.Update(common.StatusMsg{Text: "older", AutoClear: true})
+	a.Update(common.StatusMsg{Text: "latest", AutoClear: true})
+
+	_, cmd := a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("q")})
+	assertExactStatus(t, a, "latest")
+	var clearLatest tea.Msg
+	quit := false
+	for _, msg := range collect(cmd) {
+		switch msg.(type) {
+		case common.StatusClearMsg:
+			clearLatest = msg
+		case common.QuitMsg:
+			quit = true
+		}
+	}
+	if clearLatest == nil || !quit {
+		t.Fatalf("clear scheduled = %v, key handled = %v, want both", clearLatest != nil, quit)
+	}
+	a.Update(clearError)
+	assertExactStatus(t, a, "latest")
+	a.Update(clearLatest)
+	assertExactStatus(t, a, "")
+}
+
+func TestManageViewKeyAcknowledgesOnlyErrorsShownThere(t *testing.T) {
+	open := func(t *testing.T) *App {
+		a := newIdleApp(t)
+		a.Update(common.SwitchToManageMsg{Repo: git.RepoInfo{Path: "/alpha", Name: "alpha"}})
+		return a
+	}
+	t.Run("shown", func(t *testing.T) {
+		a := open(t)
+		mustSchedule(t, a, failedPull)
+		a.Update(common.StatusMsg{Text: "note"})
+		assertExactStatus(t, a, "pull alpha: conflict")
+		pressUnused(a)
+		assertExactStatus(t, a, "note")
+	})
+	t.Run("main screen only", func(t *testing.T) {
+		a := open(t)
+		mustSchedule(t, a, tick(1, 1, "pull", "web", errors.New("offline")))
+		pressUnused(a)
+		a.Update(common.StatusMsg{Text: "note"})
+		a.Update(common.SwitchToMainMsg{})
+		assertExactStatus(t, a, "Bulk pull complete: 0 ok, 1 failed (web)")
+		pressUnused(a)
+		assertExactStatus(t, a, "note")
+	})
+	t.Run("shown before the view opened", func(t *testing.T) {
+		a := newIdleApp(t)
+		mustSchedule(t, a, failedPull)
+		a.Update(common.SwitchToManageMsg{Repo: git.RepoInfo{Path: "/alpha", Name: "alpha"}})
+		pressUnused(a)
+		a.Update(common.StatusMsg{Text: "note"})
+		a.Update(common.SwitchToMainMsg{})
+		assertExactStatus(t, a, "pull alpha: conflict")
+	})
+}

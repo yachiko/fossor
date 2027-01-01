@@ -52,7 +52,7 @@ While a `remote error` row is selected on the main screen, the message line of t
 - A newer failure replaces the reason; a successful pull or fetch removes it together with the state.
 - The 30-second auto-refresh of the selected row counts as a fetch here: it sets or clears the state and its reason without showing a message. With `--no-fetch` it still fetches, but leaves the state alone.
 - Operation results and other temporary messages hide the reason until they clear.
-- A temporary error message keeps its full display time: progress and success messages wait until it clears, and only the latest of them is then shown. A newer error replaces it at once.
+- Progress and success messages do not replace a temporary error message until it clears or you press a key; only the latest of them is then shown. The key press itself does not remove the error. A newer error replaces it at once.
 - While a scan is running, its progress comes first and the reason follows on the same line, cut with `…` if the terminal is too narrow for both.
 - After a pull or fetch failed in the manage view, the main screen shows only `remote operation failed (no reason given)`. Press `f` on the main screen to see the reason.
 

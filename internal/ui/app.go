@@ -62,7 +62,8 @@ type App struct {
 	remoteReadAt        map[string]time.Time     // when a status read after a successful fetch was applied
 	rowUpdatedAt        map[string]time.Time     // when a RepoUpdatedMsg last changed the row
 	statusSeq           uint64                   // sequence number of the latest status message
-	errorSeq            uint64                   // sequence number of the error being displayed, or 0
+	errorSeq            uint64                   // sequence number of the displayed, unacknowledged error, or 0
+	errorInManage       bool                     // whether the open manage view shows that error too
 	waitingStatus       *statusMessage           // latest message held back by that error
 	bulkBatches         map[uint64]*bulkProgress // unfinished bulk operations by batch
 
@@ -154,6 +155,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return a, tea.Quit
 		}
+		if statusCmd := a.acknowledgeError(); statusCmd != nil {
+			_, cmd := a.Update(msg) // nothing is left to acknowledge
+			return a, tea.Batch(statusCmd, cmd)
+		}
 
 	case common.QuitMsg:
 		a.flushCache()
@@ -227,6 +232,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fm.SetContext(manageCtx, a.manageSession)
 		fm.SetSize(a.width, a.height)
 		a.manageModel = &fm
+		a.errorInManage = false
 		a.screen = screenManage
 		return a, fm.Init()
 
@@ -569,9 +575,9 @@ type statusMessage struct {
 // the message, if any.
 //
 // A message replaces the one before, except that an informational message never
-// takes the place of an error that is still within its display time. It waits
-// until the error clears, because it may be the only answer to a key press. Only
-// the latest waiting message is kept, and a newer error drops it.
+// takes the place of an error that the user has not had a chance to react to. It
+// waits until the error clears or a key press acknowledges it. Only the latest
+// waiting message is kept, and a newer error drops it.
 func (a *App) showStatus(msg statusMessage) tea.Cmd {
 	isError := msg.severity == common.Error
 	if a.errorSeq != 0 && !isError {
@@ -580,11 +586,12 @@ func (a *App) showStatus(msg statusMessage) tea.Cmd {
 	}
 	a.statusSeq++
 	a.errorSeq, a.waitingStatus = 0, nil
+	inManage := a.manageModel != nil && !msg.mainOnly
 	if isError {
-		a.errorSeq = a.statusSeq
+		a.errorSeq, a.errorInManage = a.statusSeq, inManage
 	}
 	a.mainScreen.SetStatus(msg.text, a.statusSeq)
-	if a.manageModel != nil && !msg.mainOnly {
+	if inManage {
 		a.manageModel.SetStatus(msg.text, a.statusSeq)
 	}
 	if !msg.autoClear && !isError {
@@ -593,12 +600,27 @@ func (a *App) showStatus(msg statusMessage) tea.Cmd {
 	return a.scheduleClearStatus()
 }
 
-// errorExpired shows the message that waited for the error shown with seq. It
-// does nothing if seq is not the error being displayed.
+// errorExpired ends the protection of the error shown with seq. It does nothing
+// if seq is not the protected error.
 func (a *App) errorExpired(seq uint64) tea.Cmd {
-	if a.errorSeq == 0 || seq != a.errorSeq {
+	if seq != a.errorSeq {
 		return nil
 	}
+	return a.releaseError()
+}
+
+// acknowledgeError ends the protection of an error on a key press, if the active
+// screen shows it. The error itself stays until it is replaced or its time ends.
+func (a *App) acknowledgeError() tea.Cmd {
+	if a.screen == screenManage && !a.errorInManage {
+		return nil
+	}
+	return a.releaseError()
+}
+
+// releaseError lets informational messages replace the error, if there is one,
+// and shows the one that waited for it.
+func (a *App) releaseError() tea.Cmd {
 	a.errorSeq = 0
 	if a.waitingStatus == nil {
 		return nil
