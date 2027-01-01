@@ -424,7 +424,7 @@ func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *Opera
 		if _, err := lookUpRemote(ctx, g, leader.Path, "origin"); err != nil {
 			return
 		}
-		branch, err := g.GetRemoteDefaultBranch(ctx, leader.Path)
+		branch, err := boundedDefaultBranchQuery(ctx, g, leader.Path)
 		switch {
 		case err == nil && branch != "":
 			confirmation.branch = branch

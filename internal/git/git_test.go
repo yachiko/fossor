@@ -895,7 +895,7 @@ func TestBackgroundGitCannotPromptAndTimesOut(t *testing.T) {
 	defer cancel()
 	start := time.Now()
 	err := g.Fetch(ctx, dir)
-	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "timed out") {
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "git fetch timed out") {
 		t.Errorf("err = %v, want a timeout", err)
 	}
 	if elapsed := time.Since(start); elapsed > 5*time.Second {

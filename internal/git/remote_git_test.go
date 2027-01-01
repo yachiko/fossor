@@ -2,10 +2,13 @@ package git
 
 import (
 	"context"
+	"io"
+	"net"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func runGitCmd(t *testing.T, dir string, args ...string) string {
@@ -118,5 +121,85 @@ func TestRemoteURL(t *testing.T) {
 	}
 	if _, err := g.RemoteURL(ctx, t.TempDir(), "origin"); err == nil || strings.Contains(err.Error(), ErrNoSuchRemote.Error()) {
 		t.Errorf("err = %v outside a repository, want another error than ErrNoSuchRemote", err)
+	}
+}
+
+// silentServer accepts connections and never answers. The returned channel
+// receives once per connection that the client has closed again.
+func silentServer(t *testing.T) (addr string, closed <-chan struct{}) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	done := make(chan struct{}, 16)
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				_, _ = io.Copy(io.Discard, conn)
+				_ = conn.Close()
+				done <- struct{}{}
+			}()
+		}
+	}()
+	return listener.Addr().String(), done
+}
+
+// expectDisconnect proves that the Git process holding the connection is gone.
+func expectDisconnect(t *testing.T, closed <-chan struct{}) {
+	t.Helper()
+	select {
+	case <-closed:
+	case <-time.After(10 * time.Second):
+		t.Error("the connection is still open, so Git is still running")
+	}
+}
+
+func TestBackgroundCallsAbandonSilentServer(t *testing.T) {
+	for _, scheme := range []string{"http", "git"} {
+		t.Run(scheme, func(t *testing.T) {
+			shortenRemoteTimeouts(t, time.Second)
+			ctx := context.Background()
+			g := NewExecGit()
+			addr, closed := silentServer(t)
+			repo := setupTestRepo(t)
+			runGitCmd(t, repo, "remote", "add", "origin", scheme+"://"+addr+"/repo")
+
+			err := BackgroundFetch(ctx, g, RepoInfo{Path: repo})
+			if err == nil || err.Error() != "fetch from origin timed out after 1s" {
+				t.Errorf("fetch error = %v, want the timeout", err)
+			}
+			expectDisconnect(t, closed)
+
+			_, err = boundedDefaultBranchQuery(ctx, g, repo)
+			if err == nil || err.Error() != "default branch query to origin timed out after 1s" {
+				t.Errorf("query error = %v, want the timeout", err)
+			}
+			expectDisconnect(t, closed)
+		})
+	}
+}
+
+func TestBackgroundCallsAbandonStalledHTTP(t *testing.T) {
+	old := stallOptions
+	stallOptions = []string{"-c", "http.lowSpeedLimit=1000", "-c", "http.lowSpeedTime=1"}
+	t.Cleanup(func() { stallOptions = old })
+	ctx := context.Background()
+	g := NewExecGit()
+	addr, closed := silentServer(t)
+	repo := setupTestRepo(t)
+	runGitCmd(t, repo, "remote", "add", "origin", "http://"+addr+"/repo")
+
+	_, queryErr := g.GetRemoteDefaultBranch(ctx, repo)
+	for name, err := range map[string]error{"fetch": g.FetchRemote(ctx, repo, "origin"), "query": queryErr} {
+		if err == nil || !strings.Contains(err.Error(), "too slow") {
+			t.Errorf("%s error = %v, want Git to report the stall", name, err)
+		}
+		expectDisconnect(t, closed)
 	}
 }

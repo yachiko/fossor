@@ -87,11 +87,6 @@ func runGitOnce(ctx context.Context, path string, args ...string) (string, error
 	return strings.TrimSpace(out), err
 }
 
-// BackgroundRemoteTimeout bounds remote operations nobody explicitly asked
-// for, so an unresponsive remote cannot leave a refresh pending forever.
-// User-initiated fetch, pull and push are never cut short.
-const BackgroundRemoteTimeout = 2 * time.Minute
-
 // hardeningOptions close two ways for a repository's own config to run a
 // command during a scan: a core.fsmonitor hook runs on every status, and an
 // ext:: remote URL runs its command on every fetch once the same config allows
@@ -122,11 +117,24 @@ func runGitRawOnce(ctx context.Context, path string, args ...string) (string, er
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return stdout.String(), fmt.Errorf("git %s timed out: %w", args[0], ctx.Err())
+			return stdout.String(), fmt.Errorf("git %s timed out: %w", subcommand(args), ctx.Err())
 		}
 		return stdout.String(), fmt.Errorf("%s: %w", strings.TrimSpace(stderr.String()), err)
 	}
 	return stdout.String(), nil
+}
+
+// subcommand returns the Git command in args, skipping global options.
+func subcommand(args []string) string {
+	for i := 0; i < len(args); i++ {
+		switch {
+		case args[i] == "-c" || args[i] == "-C":
+			i++ // its value
+		case !strings.HasPrefix(args[i], "-"):
+			return args[i]
+		}
+	}
+	return "command"
 }
 
 // Sanitize makes untrusted text safe for terminal display. It preserves valid
@@ -318,9 +326,7 @@ var ErrNoRemoteHEAD = errors.New("remote HEAD symref not found")
 // changing any local refs.
 func (g *ExecGit) GetRemoteDefaultBranch(ctx context.Context, path string) (string, error) {
 	// Only discovery queries this, so it is always background work.
-	ctx, cancel := context.WithTimeout(ctx, BackgroundRemoteTimeout)
-	defer cancel()
-	out, err := g.run(ctx, path, "ls-remote", "--symref", "origin", "HEAD")
+	out, err := g.run(ctx, path, slices.Concat(stallOptions, []string{"ls-remote", "--symref", "origin", "HEAD"})...)
 	if err != nil {
 		return "", err
 	}
@@ -759,7 +765,7 @@ func (g *ExecGit) Fetch(ctx context.Context, path string) error {
 
 func (g *ExecGit) FetchRemote(ctx context.Context, path, remote string) error {
 	// Remote names come from the repository's config; -- keeps them from being options.
-	_, err := g.run(ctx, path, "fetch", "--prune", "--", remote)
+	_, err := g.run(ctx, path, slices.Concat(stallOptions, []string{"fetch", "--prune", "--", remote})...)
 	return err
 }
 
