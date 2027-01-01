@@ -554,6 +554,7 @@ func (g *ExecGit) GetRepoInfo(ctx context.Context, path string) (RepoInfo, error
 		return info, nil
 	}
 	info.Branch = si.branch
+	info.Upstream = si.upstream
 	info.Ahead = si.ahead
 	info.Behind = si.behind
 	info.Changes = si.changes
@@ -576,6 +577,7 @@ func (g *ExecGit) RefreshStatus(ctx context.Context, repo RepoInfo) (RepoInfo, e
 		return info, nil
 	}
 	info.Branch = si.branch
+	info.Upstream = si.upstream
 	info.Ahead = si.ahead
 	info.Behind = si.behind
 	info.Changes = si.changes
@@ -658,27 +660,28 @@ func (g *ExecGit) commonGitDir(ctx context.Context, path string) (string, error)
 	return g.run(ctx, path, "rev-parse", "--path-format=absolute", "--git-common-dir")
 }
 
-// getStatusInfo runs a single git command to get branch, ahead/behind, and change count.
-func (g *ExecGit) getStatusInfo(ctx context.Context, path string) (struct {
-	branch  string
-	ahead   int
-	behind  int
-	changes int
-}, error) {
-	type result struct {
-		branch  string
-		ahead   int
-		behind  int
-		changes int
-	}
+type statusInfo struct {
+	branch   string
+	upstream string
+	ahead    int
+	behind   int
+	changes  int
+}
 
+// getStatusInfo runs a single git command to get branch, upstream, ahead/behind,
+// and change count.
+func (g *ExecGit) getStatusInfo(ctx context.Context, path string) (statusInfo, error) {
 	// Background status must not take index.lock away from the user's own Git.
 	out, err := g.run(ctx, path, "--no-optional-locks", "status", "--porcelain=v2", "--branch")
 	if err != nil {
-		return result{}, err
+		return statusInfo{}, err
 	}
+	return parseStatusInfo(out), nil
+}
 
-	var r result
+// parseStatusInfo reads `git status --porcelain=v2 --branch` output.
+func parseStatusInfo(out string) statusInfo {
+	var r statusInfo
 	for _, line := range strings.Split(out, "\n") {
 		if line == "" {
 			continue
@@ -686,6 +689,8 @@ func (g *ExecGit) getStatusInfo(ctx context.Context, path string) (struct {
 		switch {
 		case strings.HasPrefix(line, "# branch.head "):
 			r.branch = line[len("# branch.head "):]
+		case strings.HasPrefix(line, "# branch.upstream "):
+			r.upstream = line[len("# branch.upstream "):]
 		case strings.HasPrefix(line, "# branch.ab "):
 			// Format: # branch.ab +N -M
 			parts := strings.Fields(line)
@@ -698,7 +703,7 @@ func (g *ExecGit) getStatusInfo(ctx context.Context, path string) (struct {
 		}
 	}
 
-	return r, nil
+	return r
 }
 
 func (g *ExecGit) GetLog(ctx context.Context, path string, n int) ([]CommitInfo, error) {

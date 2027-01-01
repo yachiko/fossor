@@ -18,19 +18,20 @@ const familyTestTimeout = 10 * time.Second
 type familyTestGit struct {
 	*discoveryTestGit
 	familyKey string
+	upstreams map[string]string                            // by path; set before discovery
 	fetchFn   func(ctx context.Context, path string) error // optional override
 
 	mu              sync.Mutex
-	fetchDone       map[string]bool // by coordinator key
-	refreshed       map[string]int  // by path
-	refreshedBefore []string        // paths refreshed before their family's fetch ended
+	fetchDone       map[familyKey]bool
+	refreshed       map[string]int // by path
+	refreshedBefore []string       // paths refreshed before their family's fetch ended
 }
 
 func newFamilyTestGit(root string) *familyTestGit {
 	return &familyTestGit{
 		discoveryTestGit: &discoveryTestGit{remoteDefault: "main"},
 		familyKey:        filepath.Join(root, "family.git"),
-		fetchDone:        make(map[string]bool),
+		fetchDone:        make(map[familyKey]bool),
 		refreshed:        make(map[string]int),
 	}
 }
@@ -45,6 +46,7 @@ func (g *familyTestGit) key(path string) string {
 func (g *familyTestGit) GetRepoInfo(ctx context.Context, path string) (RepoInfo, error) {
 	info, err := g.discoveryTestGit.GetRepoInfo(ctx, path)
 	info.CommonGitDir = g.key(path)
+	info.Upstream = g.upstreams[path]
 	return info, err
 }
 
@@ -55,14 +57,14 @@ func (g *familyTestGit) Fetch(ctx context.Context, path string) error {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.fetchDone[g.key(path)] = true
+	g.fetchDone[familyKeyOf(RepoInfo{CommonGitDir: g.key(path), Upstream: g.upstreams[path]})] = true
 	return err
 }
 
 func (g *familyTestGit) RefreshStatus(ctx context.Context, repo RepoInfo) (RepoInfo, error) {
 	g.mu.Lock()
 	g.refreshed[repo.Path]++
-	if !g.fetchDone[repo.CoordinatorKey()] {
+	if !g.fetchDone[familyKeyOf(repo)] {
 		g.refreshedBefore = append(g.refreshedBefore, repo.Path)
 	}
 	g.mu.Unlock()
@@ -232,7 +234,7 @@ func TestFamilyLeaderDecidesDefaultBranchQuery(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			g := &discoveryTestGit{remoteDefault: "develop", remoteDefaultErr: tt.remoteErr}
 			start := time.Now()
-			outcome := fetchFamily(context.Background(), tt.leader, g, nil)
+			outcome := fetchFamily(context.Background(), tt.leader, g, nil, &defaultBranchConfirmation{})
 			got := refreshMember(context.Background(), tt.sibling, g, outcome)
 			if g.remoteDefaultCalls != tt.wantQueries {
 				t.Errorf("queries = %d, want %d", g.remoteDefaultCalls, tt.wantQueries)
@@ -246,6 +248,96 @@ func TestFamilyLeaderDecidesDefaultBranchQuery(t *testing.T) {
 			}
 			if want := computeStatus(got.Repo); got.Repo.Status != want {
 				t.Errorf("status = %v, want %v", got.Repo.Status, want)
+			}
+		})
+	}
+}
+
+func TestDiscoverFetchesOncePerRemoteOfFamily(t *testing.T) {
+	root := t.TempDir()
+	paths := makeCheckouts(t, root, "family", 12)
+	g := newFamilyTestGit(root)
+	g.remoteDefault = "develop"
+	g.upstreams = make(map[string]string)
+	for i, path := range paths {
+		// Every third checkout has no upstream and belongs with origin.
+		g.upstreams[path] = []string{"origin/feature", "fork/main", ""}[i%3]
+	}
+	forkErr := errors.New("fork offline")
+	g.fetchFn = func(_ context.Context, path string) error {
+		if g.upstreams[path] == "fork/main" {
+			return forkErr
+		}
+		return nil
+	}
+
+	terminals := collectTerminals(t, Discover(context.Background(), DiscoveryOptions{
+		RootDir: root, Git: g, Fetch: true, Coordinator: NewOperationCoordinator(),
+	}), nil)
+
+	remotes := make(map[string]int)
+	for _, path := range g.fetched {
+		remotes[RepoInfo{Upstream: g.upstreams[path]}.fetchRemote()]++
+	}
+	if len(g.fetched) != 2 || remotes["origin"] != 1 || remotes["fork"] != 1 {
+		t.Errorf("fetches by remote = %v, want one each for origin and fork", remotes)
+	}
+	if len(g.refreshedBefore) != 0 {
+		t.Errorf("status read before the remote's fetch ended: %v", g.refreshedBefore)
+	}
+	for _, path := range paths {
+		result, ok := terminals[path]
+		if !ok || g.refreshed[path] != 1 || result.CoordinatorKey != g.familyKey {
+			t.Errorf("%s: result = %#v (present %v) after %d status reads", path, result, ok, g.refreshed[path])
+		}
+		if fork := g.upstreams[path] == "fork/main"; errors.Is(result.FetchErr, forkErr) != fork || !fork && result.FetchErr != nil {
+			t.Errorf("%s (upstream %q): FetchErr = %v, want only its own remote's error", path, g.upstreams[path], result.FetchErr)
+		}
+	}
+}
+
+func TestDiscoverQueriesDefaultBranchOnceAcrossRemotes(t *testing.T) {
+	root := t.TempDir()
+	paths := makeCheckouts(t, root, "family", 6)
+	g := newFamilyTestGit(root)
+	g.remoteDefault = "develop"
+	g.upstreams = make(map[string]string)
+	for i, path := range paths {
+		g.upstreams[path] = []string{"origin/main", "fork/main", "main"}[i%3]
+	}
+
+	terminals := collectTerminals(t, Discover(context.Background(), DiscoveryOptions{
+		RootDir: root, Git: g, Fetch: true, Coordinator: NewOperationCoordinator(),
+	}), nil)
+
+	if len(g.fetched) != 3 || g.remoteDefaultCalls != 1 {
+		t.Errorf("fetches = %d, remote default queries = %d; want 3 and 1", len(g.fetched), g.remoteDefaultCalls)
+	}
+	for _, path := range paths {
+		if got := terminals[path].Repo.DefaultBranch; got != "develop" {
+			t.Errorf("%s: default branch = %q, want develop", path, got)
+		}
+	}
+}
+
+func TestParseStatusInfoUpstream(t *testing.T) {
+	tests := []struct {
+		name, header         string
+		wantUpstream, remote string
+	}{
+		{"remote branch", "# branch.upstream fork/feature/x\n# branch.ab +1 -2\n", "fork/feature/x", "fork"},
+		{"origin", "# branch.upstream origin/main\n# branch.ab +1 -2\n", "origin/main", "origin"},
+		{"absent", "", "", "origin"},
+		{"local branch", "# branch.upstream main\n# branch.ab +1 -2\n", "main", "."},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := parseStatusInfo("# branch.oid abc\n# branch.head topic\n" + tt.header + "? new.txt")
+			if got.branch != "topic" || got.changes != 1 || got.upstream != tt.wantUpstream {
+				t.Errorf("parsed = %+v, want branch topic, 1 change, upstream %q", got, tt.wantUpstream)
+			}
+			if remote := (RepoInfo{Upstream: got.upstream}).fetchRemote(); remote != tt.remote {
+				t.Errorf("remote = %q, want %q", remote, tt.remote)
 			}
 		})
 	}
@@ -373,13 +465,14 @@ func TestDispatchRefreshesRetriesAfterSkippedFamily(t *testing.T) {
 	fetched := make(chan familyFetched)
 	jobs := make(chan refreshJob)
 	go dispatchRefreshes(ctx, input, fetched, jobs)
+	key := familyKey{coordinator: "/family", remote: "origin"}
 
 	input <- RepoInfo{Path: "/a", CommonGitDir: "/family"}
 	if job := <-jobs; job.repo.Path != "/a" || job.outcome != nil {
 		t.Fatalf("first job = %#v, want /a leading", job)
 	}
 	input <- RepoInfo{Path: "/b", CommonGitDir: "/family"}
-	fetched <- familyFetched{key: "/family", outcome: &familyOutcome{skipped: true}}
+	fetched <- familyFetched{key: key, outcome: &familyOutcome{skipped: true}}
 	if job := <-jobs; job.repo.Path != "/b" || job.outcome == nil || !job.outcome.skipped {
 		t.Fatalf("waiting job = %#v, want /b with the skipped outcome", job)
 	}
@@ -388,7 +481,7 @@ func TestDispatchRefreshesRetriesAfterSkippedFamily(t *testing.T) {
 		t.Fatalf("later job = %#v, want /c leading a new attempt", job)
 	}
 	close(input)
-	fetched <- familyFetched{key: "/family", outcome: &familyOutcome{}}
+	fetched <- familyFetched{key: key, outcome: &familyOutcome{}}
 	if job, ok := <-jobs; ok {
 		t.Fatalf("unexpected job %#v", job)
 	}

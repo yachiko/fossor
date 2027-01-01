@@ -516,3 +516,44 @@ func TestE2E_Discovery(t *testing.T) {
 		t.Errorf("expected exactly 3 repos, found %d: %v", len(found), found)
 	}
 }
+
+func TestE2E_DiscoveryFetchesEveryRemoteOfWorktreeFamily(t *testing.T) {
+	primary, origin := setupRepoWithRemote(t)
+	fork := filepath.Join(t.TempDir(), "fork.git")
+	gitCmd(t, primary, "clone", "--bare", origin, fork)
+	gitCmd(t, primary, "remote", "add", "fork", fork)
+	gitCmd(t, primary, "fetch", "fork")
+
+	root := t.TempDir()
+	upstreams := map[string]string{"on-origin": "origin/main", "on-fork": "fork/main", "on-local": "main"}
+	for name, upstream := range upstreams {
+		gitCmd(t, primary, "worktree", "add", "--track", "-b", name, filepath.Join(root, name), upstream)
+	}
+	commitToBare(t, origin, "origin moved")
+	commitToBare(t, fork, "fork moved")
+
+	behind := make(map[string]int)
+	for result := range git.Discover(context.Background(), git.DiscoveryOptions{
+		RootDir: root, Git: git.NewExecGit(), Fetch: true, Coordinator: git.NewOperationCoordinator(),
+	}) {
+		if result.Local || result.LocalDone {
+			continue
+		}
+		if result.FetchErr != nil {
+			t.Errorf("%s: %v", result.Repo.Name, result.FetchErr)
+		}
+		if want := upstreams[result.Repo.Name]; result.Repo.Upstream != want {
+			t.Errorf("%s: upstream = %q, want %q", result.Repo.Name, result.Repo.Upstream, want)
+		}
+		behind[result.Repo.Name] = result.Repo.Behind
+	}
+	if len(behind) != 3 || behind["on-origin"] != 1 || behind["on-fork"] != 1 || behind["on-local"] != 0 {
+		t.Errorf("behind = %v, want on-origin and on-fork 1, on-local 0", behind)
+	}
+	for remote, bare := range map[string]string{"origin": origin, "fork": fork} {
+		got, want := gitCmd(t, primary, "rev-parse", "refs/remotes/"+remote+"/main"), gitCmd(t, bare, "rev-parse", "main")
+		if got != want {
+			t.Errorf("%s/main = %s, want %s", remote, got, want)
+		}
+	}
+}

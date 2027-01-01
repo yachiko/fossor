@@ -87,9 +87,9 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 					for job := range refreshes {
 						outcome := job.outcome
 						if outcome == nil {
-							outcome = fetchFamily(ctx, job.repo, opts.Git, opts.Coordinator)
+							outcome = fetchFamily(ctx, job.repo, opts.Git, opts.Coordinator, job.confirmation)
 							select {
-							case fetched <- familyFetched{key: job.repo.CoordinatorKey(), outcome: outcome}:
+							case fetched <- familyFetched{key: familyKeyOf(job.repo), outcome: outcome}:
 							case <-ctx.Done():
 								return
 							}
@@ -145,12 +145,24 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 // refreshJob is one checkout's turn on a fetch worker. A nil outcome makes the
 // checkout its family's leader: the worker fetches before refreshing its status.
 type refreshJob struct {
-	repo    RepoInfo
-	outcome *familyOutcome
+	repo         RepoInfo
+	outcome      *familyOutcome
+	confirmation *defaultBranchConfirmation // set for leaders only
+}
+
+// familyKey identifies checkouts that one fetch can serve: they share refs, and a
+// bare `git fetch` in any of them contacts the same remote.
+type familyKey struct {
+	coordinator string
+	remote      string
+}
+
+func familyKeyOf(repo RepoInfo) familyKey {
+	return familyKey{coordinator: repo.CoordinatorKey(), remote: repo.fetchRemote()}
 }
 
 // familyOutcome is the result of the one remote refresh shared by every checkout
-// with the same coordinator key. It is immutable once published.
+// with the same familyKey. It is immutable once published.
 type familyOutcome struct {
 	revision uint64
 	skipped  bool
@@ -161,13 +173,21 @@ type familyOutcome struct {
 	defaultBranchCheckedAt time.Time
 }
 
+// defaultBranchConfirmation is shared by all families of one coordinator key:
+// the query always asks origin, whichever remote a family fetches.
+type defaultBranchConfirmation struct {
+	once      sync.Once
+	branch    string
+	checkedAt time.Time
+}
+
 // familyFetched tells the scheduler that a leader finished its family's fetch.
 type familyFetched struct {
-	key     string
+	key     familyKey
 	outcome *familyOutcome
 }
 
-// remoteFamily is the scheduler's view of one coordinator key.
+// remoteFamily is the scheduler's view of one familyKey.
 type remoteFamily struct {
 	outcome *familyOutcome // nil while the leader is queued or fetching
 	waiting []RepoInfo
@@ -182,17 +202,23 @@ type remoteFamily struct {
 func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-chan familyFetched, workers chan<- refreshJob) {
 	defer close(workers)
 	var pending []refreshJob
-	families := make(map[string]*remoteFamily)
-	unfetched := 0 // families whose leader is queued or fetching
+	families := make(map[familyKey]*remoteFamily)
+	confirmations := make(map[string]*defaultBranchConfirmation) // by coordinator key
+	unfetched := 0                                               // families whose leader is queued or fetching
 
 	accept := func(repo RepoInfo) {
-		key := repo.CoordinatorKey()
+		key := familyKeyOf(repo)
 		family := families[key]
 		switch {
 		case family == nil:
 			families[key] = &remoteFamily{}
 			unfetched++
-			pending = append(pending, refreshJob{repo: repo})
+			confirmation := confirmations[key.coordinator]
+			if confirmation == nil {
+				confirmation = &defaultBranchConfirmation{}
+				confirmations[key.coordinator] = confirmation
+			}
+			pending = append(pending, refreshJob{repo: repo, confirmation: confirmation})
 		case family.outcome == nil:
 			family.waiting = append(family.waiting, repo)
 		default:
@@ -251,13 +277,16 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-cha
 }
 
 // fetchFamily performs the network part of a refresh once for every checkout
-// sharing leader's coordinator key.
+// sharing leader's familyKey. The coordinator key stays per repository, because
+// fetches from different remotes still update one ref store.
 //
-// The leader alone decides whether to query the remote default branch. While its
-// own confirmation is within remoteDefaultBranchTTL, that confirmation stands for
-// the family and no query runs, even if siblings have none: they share one remote
-// and one set of refs. Otherwise one query runs after a successful fetch.
-func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *OperationCoordinator) *familyOutcome {
+// The first leader of a repository whose fetch succeeds decides whether to query
+// the remote default branch. While its own confirmation is within
+// remoteDefaultBranchTTL, that confirmation stands for every checkout and no query
+// runs, even if siblings have none: they share origin and one set of refs.
+// Otherwise one query runs. Leaders for other remotes wait for it and reuse the
+// answer, so they hold at most one worker per remote.
+func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *OperationCoordinator, confirmation *defaultBranchConfirmation) *familyOutcome {
 	outcome := &familyOutcome{}
 	if coordinator != nil {
 		var ran bool
@@ -274,20 +303,24 @@ func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *Opera
 	if outcome.fetchErr != nil {
 		return outcome
 	}
-	if time.Since(leader.DefaultBranchCheckedAt) < remoteDefaultBranchTTL {
-		outcome.defaultBranch = leader.DefaultBranch
-		outcome.defaultBranchCheckedAt = leader.DefaultBranchCheckedAt
-		return outcome
-	}
-	branch, err := g.GetRemoteDefaultBranch(ctx, leader.Path)
-	switch {
-	case err == nil && branch != "":
-		outcome.defaultBranch = branch
-		outcome.defaultBranchCheckedAt = time.Now()
-	case errors.Is(err, ErrNoRemoteHEAD):
-		// The remote answered without a HEAD; keep local detection until the TTL.
-		outcome.defaultBranchCheckedAt = time.Now()
-	}
+	confirmation.once.Do(func() {
+		if time.Since(leader.DefaultBranchCheckedAt) < remoteDefaultBranchTTL {
+			confirmation.branch = leader.DefaultBranch
+			confirmation.checkedAt = leader.DefaultBranchCheckedAt
+			return
+		}
+		branch, err := g.GetRemoteDefaultBranch(ctx, leader.Path)
+		switch {
+		case err == nil && branch != "":
+			confirmation.branch = branch
+			confirmation.checkedAt = time.Now()
+		case errors.Is(err, ErrNoRemoteHEAD):
+			// The remote answered without a HEAD; keep local detection until the TTL.
+			confirmation.checkedAt = time.Now()
+		}
+	})
+	outcome.defaultBranch = confirmation.branch
+	outcome.defaultBranchCheckedAt = confirmation.checkedAt
 	return outcome
 }
 

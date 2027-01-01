@@ -1,6 +1,9 @@
 package git
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // RepoStatus represents the high-level status of a repository.
 type RepoStatus int
@@ -44,11 +47,14 @@ type RepoInfo struct {
 	Branch        string
 	DefaultBranch string
 	Remote        string
-	Ahead         int
-	Behind        int
-	Changes       int
-	Status        RepoStatus
-	Error         error
+	// Upstream is the checked-out branch's upstream as Git abbreviates it, such
+	// as "origin/main". It is empty without one, including on a detached HEAD.
+	Upstream string
+	Ahead    int
+	Behind   int
+	Changes  int
+	Status   RepoStatus
+	Error    error
 	// CommonGitDir identifies all checkouts that share refs and remotes.
 	CommonGitDir   string
 	LinkedWorktree bool
@@ -64,6 +70,25 @@ func (r RepoInfo) CoordinatorKey() string {
 		return r.CommonGitDir
 	}
 	return r.Path
+}
+
+// fetchRemote names the remote that a bare `git fetch` in this checkout contacts,
+// derived from Upstream to avoid another Git process:
+//   - The remote is the text before the first "/". Remotes whose names contain
+//     "/" are keyed by their first segment, so two of them may be confused.
+//   - Without an upstream it is origin, Git's fallback. A branch configured with a
+//     remote but no remote-tracking ref also looks like this.
+//   - An upstream without "/" is a local branch. Git then fetches from ".", the
+//     repository itself, so this must not count as having fetched origin.
+func (r RepoInfo) fetchRemote() string {
+	if r.Upstream == "" {
+		return "origin"
+	}
+	remote, _, ok := strings.Cut(r.Upstream, "/")
+	if !ok {
+		return "."
+	}
+	return remote
 }
 
 // CommitInfo represents a single commit.
