@@ -2,7 +2,6 @@ package mainscreen
 
 import (
 	"context"
-	"slices"
 	"sort"
 	"strings"
 
@@ -77,6 +76,7 @@ func (s VerificationState) RemoteActionable() bool {
 // Model is the main screen model.
 type Model struct {
 	Repos        []git.RepoInfo
+	index        map[string]int // positions in Repos by path
 	Git          git.Git
 	Coordinator  *git.OperationCoordinator
 	RootDir      string
@@ -138,6 +138,7 @@ func New(g git.Git, rootDir, openCmd string, coordinators ...*git.OperationCoord
 		sortCol:      SortName,
 		sortAsc:      true,
 		searchText:   ti,
+		index:        make(map[string]int),
 		verification: make(map[string]VerificationState),
 		collapsed:    make(map[string]bool),
 		ctx:          context.Background(),
@@ -220,15 +221,10 @@ func (m *Model) clampScroll() {
 // UpdateRepo updates or inserts a repo in the list.
 func (m *Model) UpdateRepo(repo git.RepoInfo) {
 	sel := m.captureSelection()
-	found := false
-	for i, r := range m.Repos {
-		if r.Path == repo.Path {
-			m.Repos[i] = repo
-			found = true
-			break
-		}
-	}
-	if !found {
+	if i, ok := m.index[repo.Path]; ok {
+		m.Repos[i] = repo
+	} else {
+		m.index[repo.Path] = len(m.Repos)
 		m.Repos = append(m.Repos, repo)
 	}
 	m.rebuild(sel)
@@ -236,17 +232,24 @@ func (m *Model) UpdateRepo(repo git.RepoInfo) {
 
 // Repo returns the row with the given path, or a zero RepoInfo if there is none.
 func (m *Model) Repo(path string) git.RepoInfo {
-	for _, r := range m.Repos {
-		if r.Path == path {
-			return r
-		}
+	if i, ok := m.index[path]; ok {
+		return m.Repos[i]
 	}
 	return git.RepoInfo{}
 }
 
 // HasRepo reports whether the list contains a repo with the given path.
 func (m *Model) HasRepo(path string) bool {
-	return slices.ContainsFunc(m.Repos, func(r git.RepoInfo) bool { return r.Path == path })
+	_, ok := m.index[path]
+	return ok
+}
+
+// reindex must run whenever rows have moved within Repos.
+func (m *Model) reindex() {
+	clear(m.index)
+	for i := range m.Repos {
+		m.index[m.Repos[i].Path] = i
+	}
 }
 
 // AddCachedRepo hydrates a persisted row without treating it as live state.
@@ -416,6 +419,7 @@ func (m *Model) refilter() {
 func (m *Model) rebuild(sel selection) {
 	m.rows = nil
 	m.sortRepos()
+	m.reindex()
 	defer m.restoreSelection(sel)
 
 	query := strings.ToLower(m.searchText.Value())
