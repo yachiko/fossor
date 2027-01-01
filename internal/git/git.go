@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ func NewExecGit() *ExecGit {
 // Command constructs a Git process for interactive terminal handoff. Callers
 // use it with tea.ExecProcess when Git must own the terminal (for example an
 // editor or interactive rebase); background work should use the Git interface.
+// It runs Git as the user would, without hardeningOptions.
 func Command(path string, args ...string) *exec.Cmd {
 	return exec.Command("git", append([]string{"-C", path}, args...)...)
 }
@@ -82,8 +84,19 @@ func runGitOnce(ctx context.Context, path string, args ...string) (string, error
 // User-initiated fetch, pull and push are never cut short.
 const BackgroundRemoteTimeout = 2 * time.Minute
 
+// hardeningOptions close two ways for a repository's own config to run a
+// command during a scan: a core.fsmonitor hook runs on every status, and an
+// ext:: remote URL runs its command on every fetch once the same config allows
+// that transport. Options given with -c override all config files and reach
+// submodules too. They do not make an untrusted repository safe; SECURITY.md
+// lists what remains.
+var hardeningOptions = []string{
+	"-c", "core.fsmonitor=false",
+	"-c", "protocol.ext.allow=never",
+}
+
 func runGitRawOnce(ctx context.Context, path string, args ...string) (string, error) {
-	allArgs := append([]string{"-C", path}, args...)
+	allArgs := slices.Concat(hardeningOptions, []string{"-C", path}, args)
 	cmd := exec.CommandContext(ctx, "git", allArgs...)
 	// Fail rather than prompt for credentials underneath the TUI.
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
