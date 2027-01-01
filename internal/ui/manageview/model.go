@@ -314,13 +314,13 @@ func (m *Model) SetActionContext(ctx context.Context) { m.actionCtx = ctx }
 // Data loaders
 
 func (m *Model) loadChanges() tea.Cmd {
-	g := m.Git
+	ctx, g := m.ctx, m.Git
 	path := m.Repo.Path
 	m.changesRequest++
 	request, session := m.changesRequest, m.sessionID
 	return func() tea.Msg {
-		changes, err := g.GetChanges(m.ctx, path)
-		return changesLoadedMsg{changes: changes, err: err, session: session, path: path, request: request}
+		changes, err := g.GetChanges(ctx, path)
+		return changesLoadedMsg{changes: changes, err: loadError(ctx, err), session: session, path: path, request: request}
 	}
 }
 
@@ -333,6 +333,15 @@ func (m *Model) supersede(previous *context.CancelFunc) (context.Context, contex
 	ctx, cancel := context.WithCancel(m.ctx)
 	*previous = cancel
 	return ctx, cancel
+}
+
+// loadError is the error of a load that ran with ctx. A git process killed by the
+// end of ctx reports only its signal, so say what happened instead.
+func loadError(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
 }
 
 // loadedDiff renders the result of a diff load unless the load failed or was
@@ -361,24 +370,24 @@ func (m *Model) loadDiff(change git.ChangeInfo) tea.Cmd {
 }
 
 func (m *Model) loadRemote() tea.Cmd {
-	g := m.Git
+	ctx, g := m.ctx, m.Git
 	path := m.Repo.Path
 	m.remoteRequest++
 	request, session := m.remoteRequest, m.sessionID
 	return func() tea.Msg {
-		remote, err := g.GetRemote(m.ctx, path)
-		return remoteLoadedMsg{remote: remote, err: err, session: session, path: path, request: request}
+		remote, err := g.GetRemote(ctx, path)
+		return remoteLoadedMsg{remote: remote, err: loadError(ctx, err), session: session, path: path, request: request}
 	}
 }
 
 func (m *Model) loadCommits() tea.Cmd {
-	g := m.Git
+	ctx, g := m.ctx, m.Git
 	path := m.Repo.Path
 	m.commitsRequest++
 	request, session := m.commitsRequest, m.sessionID
 	return func() tea.Msg {
-		commits, err := g.GetLog(m.ctx, path, 50)
-		return commitsLoadedMsg{commits: commits, err: err, session: session, path: path, request: request}
+		commits, err := g.GetLog(ctx, path, 50)
+		return commitsLoadedMsg{commits: commits, err: loadError(ctx, err), session: session, path: path, request: request}
 	}
 }
 
@@ -400,13 +409,14 @@ func (m *Model) loadStashDiff(index int) tea.Cmd {
 }
 
 func (m *Model) loadBranches() tea.Cmd {
+	ctx, g := m.ctx, m.Git
 	repoPath, defaultBranch := m.Repo.Path, m.Repo.DefaultBranch
 	m.branchesBase = defaultBranch
 	m.branchesRequest++
 	request, session := m.branchesRequest, m.sessionID
 	return func() tea.Msg {
-		branches, err := m.Git.GetBranches(m.ctx, repoPath, defaultBranch)
-		return branchesLoadedMsg{branches: branches, err: err, session: session, path: repoPath, request: request}
+		branches, err := g.GetBranches(ctx, repoPath, defaultBranch)
+		return branchesLoadedMsg{branches: branches, err: loadError(ctx, err), session: session, path: repoPath, request: request}
 	}
 }
 
@@ -424,18 +434,18 @@ func (m *Model) loadStagedDiff() tea.Cmd {
 }
 
 func (m *Model) refreshStash() tea.Cmd {
-	g := m.Git
+	ctx, g := m.ctx, m.Git
 	path := m.Repo.Path
 	m.stashRequest++
 	request, session := m.stashRequest, m.sessionID
 	return func() tea.Msg {
-		stashes, err := g.GetStashes(m.ctx, path)
-		return stashInfoMsg{stashes: stashes, err: err, session: session, path: path, request: request}
+		stashes, err := g.GetStashes(ctx, path)
+		return stashInfoMsg{stashes: stashes, err: loadError(ctx, err), session: session, path: path, request: request}
 	}
 }
 
 func (m *Model) refreshRepo() tea.Cmd {
-	g := m.Git
+	ctx, g := m.ctx, m.Git
 	path := m.Repo.Path
 	verified := m.verifyAfterRefresh
 	remoteError := m.remoteErrorAfterRefresh
@@ -444,8 +454,11 @@ func (m *Model) refreshRepo() tea.Cmd {
 	m.verifyAfterRefresh = false
 	m.remoteErrorAfterRefresh = false
 	return func() tea.Msg {
-		updated, err := g.GetRepoInfo(m.ctx, path)
-		return repoRefreshedMsg{repo: updated, err: err, verified: verified, remoteError: remoteError, session: session, path: path, request: request}
+		updated, err := g.GetRepoInfo(ctx, path)
+		if err == nil {
+			err = ctx.Err() // a failed status is part of the info, not an error
+		}
+		return repoRefreshedMsg{repo: updated, err: loadError(ctx, err), verified: verified, remoteError: remoteError, session: session, path: path, request: request}
 	}
 }
 

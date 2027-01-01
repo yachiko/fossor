@@ -74,7 +74,7 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		return true, m.refreshAfterAction()
 	case locksFoundMsg:
-		if m.matchesRequest(msg.session, msg.path, msg.request, m.locksRequest) {
+		if m.matchesRequest(msg.session, msg.path, msg.request, m.locksRequest) && !errors.Is(msg.err, context.Canceled) {
 			m.handleLocksFound(msg)
 		}
 		return true, nil
@@ -86,6 +86,9 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case stashInfoMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		m.stashErr = msg.err
 		m.setStashes(msg.stashes)
@@ -99,6 +102,9 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case repoRefreshedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.repoRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		if msg.err != nil {
 			m.reportLoadError("refresh", msg.err)
@@ -115,6 +121,9 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case changesLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.changesRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		m.changesErr = msg.err
 		if msg.err != nil {
@@ -154,6 +163,9 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.commitsRequest) {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		m.commitsErr = msg.err
 		if msg.err != nil {
 			m.commitsLoaded = false
@@ -168,6 +180,9 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case remoteLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.remoteRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		if msg.err != nil {
 			m.reportLoadError("remote", msg.err)
@@ -196,6 +211,9 @@ func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case branchesLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.branchesRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		m.branchesErr = msg.err
 		if msg.err != nil {

@@ -43,7 +43,7 @@ func (m *Model) findLocks() tea.Cmd {
 	m.notice = lockScanNotice
 	return func() tea.Msg {
 		locks, err := git.FindLocks(ctx, path)
-		return locksFoundMsg{locks: locks, err: err, session: session, path: path, request: request}
+		return locksFoundMsg{locks: locks, err: loadError(ctx, err), session: session, path: path, request: request}
 	}
 }
 
