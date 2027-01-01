@@ -49,7 +49,7 @@ The result line of the manage view shows what `git` said, up to 4 lines; `(+N li
 
 When it says only `exit status N`, the action had the terminal and `git` printed the reason there. This applies to pull, push, fetch, submodule update, commit and `rebase -i`.
 
-Discarding a rename that is already staged fails with `pathspec … did not match any file(s) known to git`. Unstage it first (`I`), then delete the new file (`X`) and discard the deletion of the old one (`x`).
+`discard <file>: restoring … would overwrite …; nothing was done` means that another file or directory now has the place of the file or of one of its parent directories. Fossor does not delete it. Move it away, then discard again. The same message appears when a file was renamed into a directory with its old name, as in `a` to `a/b`; undo such a rename in a terminal.
 
 ## The Status Bar Keeps Saying `running …`
 

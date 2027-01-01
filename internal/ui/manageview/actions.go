@@ -65,16 +65,3 @@ func gitPathCmd(path string, subArgs []string, paths ...string) *exec.Cmd {
 	}
 	return gitCmd(path, args...)
 }
-
-// restoreChangeCmds restores a rename's source from the index, then removes its
-// destination. Passing both endpoints to checkout fails because the destination
-// does not exist in the index for an unstaged rename.
-func restoreChangeCmds(repoPath string, change git.ChangeInfo) []*exec.Cmd {
-	if change.SourcePath == "" {
-		return []*exec.Cmd{gitPathCmd(repoPath, []string{"checkout"}, change.DestinationPath)}
-	}
-	return []*exec.Cmd{
-		gitPathCmd(repoPath, []string{"checkout"}, change.SourcePath),
-		gitPathCmd(repoPath, []string{"clean", "-f"}, change.DestinationPath),
-	}
-}

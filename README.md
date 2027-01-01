@@ -124,7 +124,7 @@ fossor ~/work -r --no-fetch
 | `I`         | Unstage selected file          |
 | `c`         | Commit (inline)                |
 | `C`         | Commit (editor)                |
-| `x`         | Discard selected file's changes (confirms) |
+| `x`         | Discard selected file's staged and unstaged changes (confirms) |
 | `X`         | Delete selected untracked file (confirms) |
 | `U`         | Submodule update --init        |
 | `b`         | Rebase                         |

@@ -306,6 +306,10 @@ type failingGit struct {
 	calls  *int
 }
 
+func (g failingGit) GetChanges(context.Context, string) ([]git.ChangeInfo, error) {
+	return []git.ChangeInfo{renamedChange}, nil
+}
+
 func (g failingGit) RunLocal(context.Context, string, ...string) (git.LocalOutput, error) {
 	*g.calls++
 	if *g.calls == g.failAt {
@@ -316,8 +320,8 @@ func (g failingGit) RunLocal(context.Context, string, ...string) (git.LocalOutpu
 
 func TestSeveralStepsStopAtTheFirstFailure(t *testing.T) {
 	for failAt, want := range []string{
-		1: "restore new.go: step 1 of 2, git checkout: fatal: no",
-		2: "restore new.go: step 2 of 2, git clean: fatal: no",
+		1: "discard new.go: step 1 of 2, git checkout: fatal: no",
+		2: "discard new.go: step 2 of 2, git rm: fatal: no",
 	} {
 		if failAt == 0 {
 			continue
@@ -485,29 +489,6 @@ func TestFileActionsWithUnusualNames(t *testing.T) {
 	assertShown(t, press(t, m, "Xy"), "delete "+untracked+": Removing "+untracked)
 	if got := status(); got != other {
 		t.Errorf("after delete: %q", got)
-	}
-}
-
-// Git cannot check the source of a staged rename out of the index, which no
-// longer has it. That used to look like success. Unstaging the rename first
-// restores both paths.
-func TestDiscardStagedRename(t *testing.T) {
-	m, run := actionRepo(t)
-	run("mv", "tracked.txt", "moved.txt")
-	before := run("status", "--porcelain")
-	selectChange(t, m, "moved.txt")
-	assertShown(t, press(t, m, "xy"), "step 1 of 2, git checkout: error: pathspec ':(literal)tracked.txt' did not match")
-	if got := run("status", "--porcelain"); got != before {
-		t.Errorf("the failed discard changed something: %q", got)
-	}
-
-	press(t, m, "I")
-	selectChange(t, m, "moved.txt")
-	press(t, m, "Xy")
-	selectChange(t, m, "tracked.txt")
-	press(t, m, "xy")
-	if got := run("status", "--porcelain"); got != "" {
-		t.Errorf("not restored: %q", got)
 	}
 }
 
