@@ -181,10 +181,8 @@ func TestSSHCommandStillReachesGit(t *testing.T) {
 }
 
 func TestReportIgnoredEnv(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
-	t.Setenv("FOSSOR_DEBUG", "1")
+	logPath := setDebugHome(t, "1")
+	defer StartDebugLog()()
 	for _, name := range []string{"GIT_DIR", "GIT_WORK_TREE", "GIT_PREFIX", "GIT_INDEX_FILE"} {
 		t.Setenv(name, "") // restores the inherited value afterwards
 		if err := os.Unsetenv(name); err != nil {
@@ -203,7 +201,7 @@ func TestReportIgnoredEnv(t *testing.T) {
 	if want := "fossor: ignoring GIT_DIR, GIT_WORK_TREE from the environment\n"; out.String() != want {
 		t.Errorf("notice = %q, want %q", out.String(), want)
 	}
-	log, err := os.ReadFile(filepath.Join(home, ".cache", "fossor", "debug.log"))
+	log, err := os.ReadFile(logPath)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -253,29 +253,6 @@ func tryClearStaleLocks(ctx context.Context, repoPath string) ([]string, error) 
 	return cleared, nil
 }
 
-// debugLog appends a line to ~/.cache/fossor/debug.log when FOSSOR_DEBUG=1.
-// Stays silent (and never errors out the caller) when the env var is unset or
-// the cache dir is unwritable — diagnostics are best-effort.
-func debugLog(format string, args ...any) {
-	if os.Getenv("FOSSOR_DEBUG") != "1" {
-		return
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return
-	}
-	dir := filepath.Join(home, ".cache", "fossor")
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return
-	}
-	f, err := os.OpenFile(filepath.Join(dir, "debug.log"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0644)
-	if err != nil {
-		return
-	}
-	defer func() { _ = f.Close() }()
-	_, _ = fmt.Fprintf(f, "%s "+format+"\n", append([]any{time.Now().Format(time.RFC3339)}, args...)...)
-}
-
 // lockHasHolder uses lsof (if available) to check whether any process holds
 // the lock file open. Returns true on positive identification of a holder,
 // false otherwise (including when lsof is missing or errors out — we only want
