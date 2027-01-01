@@ -2,7 +2,6 @@ package mainscreen
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	"github.com/charmbracelet/bubbles/textinput"
@@ -96,6 +95,7 @@ type Model struct {
 	statusSeq    uint64 // sequence number of statusMsg
 	progressMsg  string // running discovery work, shown with the spinner
 	spinner      string // current rendered spinner frame
+	batch        batch
 	verification map[string]VerificationState
 	collapsed    map[string]bool
 	ctx          context.Context
@@ -220,14 +220,25 @@ func (m *Model) clampScroll() {
 
 // UpdateRepo updates or inserts a repo in the list.
 func (m *Model) UpdateRepo(repo git.RepoInfo) {
-	sel := m.captureSelection()
-	if i, ok := m.index[repo.Path]; ok {
+	old, known := m.Repo(repo.Path), m.HasRepo(repo.Path)
+	regroups := !known || old.CoordinatorKey() != repo.CoordinatorKey() || old.LinkedWorktree != repo.LinkedWorktree
+	m.change(repo.Path, regroups, []string{old.CoordinatorKey(), repo.CoordinatorKey()}, func() {
+		if !known {
+			i := len(m.Repos)
+			m.index[repo.Path] = i
+			m.Repos = append(m.Repos, repo)
+			m.batch.moveToEnd(i)
+			return
+		}
+		i := m.index[repo.Path] // change may have moved the row
 		m.Repos[i] = repo
-	} else {
-		m.index[repo.Path] = len(m.Repos)
-		m.Repos = append(m.Repos, repo)
-	}
-	m.rebuild(sel)
+		switch order := m.compareKeys(m.sortKey(old), m.sortKey(repo)); {
+		case order < 0:
+			m.batch.moveToFront(i)
+		case order > 0:
+			m.batch.moveToEnd(i)
+		}
+	})
 }
 
 // Repo returns the row with the given path, or a zero RepoInfo if there is none.
@@ -260,26 +271,33 @@ func (m *Model) AddCachedRepo(repo git.RepoInfo) {
 
 func (m *Model) SetVerification(path string, state VerificationState) {
 	previous, known := m.verification[path]
-	m.verification[path] = state
 	// Filter membership depends on verification; unfiltered rows are unaffected.
-	if (!known || previous != state) && (m.filterMode != FilterAll || m.searchText.Value() != "") {
-		m.refilter()
+	if known && previous == state || !m.filtering() {
+		m.verification[path] = state
+		return
 	}
+	m.change(path, false, []string{m.Repo(path).CoordinatorKey()}, func() {
+		m.verification[path] = state
+	})
 }
 
 // Prune removes rows and verification metadata absent from a completed scan.
 func (m *Model) Prune(paths map[string]bool) {
-	sel := m.captureSelection()
-	kept := m.Repos[:0]
-	for _, repo := range m.Repos {
-		if paths[repo.Path] {
-			kept = append(kept, repo)
-		} else {
-			delete(m.verification, repo.Path)
+	m.Batch(func() {
+		m.flush()
+		kept := m.Repos[:0]
+		for _, repo := range m.Repos {
+			if paths[repo.Path] {
+				kept = append(kept, repo)
+			} else {
+				delete(m.verification, repo.Path)
+			}
 		}
-	}
-	m.Repos = kept
-	m.rebuild(sel)
+		m.Repos = kept
+		m.reindex()
+		m.batch.dirty = true
+		m.flush()
+	})
 }
 
 func (m *Model) Verification(path string) VerificationState {
@@ -419,34 +437,40 @@ func (m *Model) refilter() {
 func (m *Model) rebuild(sel selection) {
 	m.rows = nil
 	m.sortRepos()
-	m.reindex()
 	defer m.restoreSelection(sel)
 
-	query := strings.ToLower(m.searchText.Value())
-
-	if query == "" && m.filterMode == FilterAll {
+	if !m.filtering() {
 		m.filtered = nil
 		return
 	}
 
+	query := strings.ToLower(m.searchText.Value())
 	m.filtered = []int{}
 	for i, r := range m.Repos {
-		if !m.matchesFilter(r) {
-			continue
+		if m.matches(r, query) {
+			m.filtered = append(m.filtered, i)
 		}
-		if query != "" {
-			if !strings.Contains(strings.ToLower(r.Name), query) &&
-				!strings.Contains(strings.ToLower(r.Path), query) &&
-				!strings.Contains(strings.ToLower(r.CommonGitDir), query) &&
-				!strings.Contains(strings.ToLower(r.Branch), query) &&
-				!strings.Contains(strings.ToLower(r.DefaultBranch), query) &&
-				!strings.Contains(strings.ToLower(r.Remote), query) &&
-				!strings.Contains(strings.ToLower(r.Status.String()), query) {
-				continue
-			}
-		}
-		m.filtered = append(m.filtered, i)
 	}
+}
+
+// filtering reports whether a filter or search may hide rows.
+func (m *Model) filtering() bool {
+	return m.filterMode != FilterAll || m.searchText.Value() != ""
+}
+
+// matches reports whether r passes the filter and the lower-case search query.
+func (m *Model) matches(r git.RepoInfo, query string) bool {
+	if !m.matchesFilter(r) {
+		return false
+	}
+	return query == "" ||
+		strings.Contains(strings.ToLower(r.Name), query) ||
+		strings.Contains(strings.ToLower(r.Path), query) ||
+		strings.Contains(strings.ToLower(r.CommonGitDir), query) ||
+		strings.Contains(strings.ToLower(r.Branch), query) ||
+		strings.Contains(strings.ToLower(r.DefaultBranch), query) ||
+		strings.Contains(strings.ToLower(r.Remote), query) ||
+		strings.Contains(strings.ToLower(r.Status.String()), query)
 }
 
 func (m *Model) matchesFilter(r git.RepoInfo) bool {
@@ -524,31 +548,6 @@ func (m *Model) cycleFilter() {
 		}
 	}
 	m.filterMode = FilterAll
-}
-
-func (m *Model) sortRepos() {
-	sort.SliceStable(m.Repos, func(i, j int) bool {
-		a, b := m.Repos[i], m.Repos[j]
-		if !m.sortAsc {
-			a, b = b, a
-		}
-		var less bool
-		switch m.sortCol {
-		case SortName:
-			less = strings.ToLower(a.Name) < strings.ToLower(b.Name)
-		case SortBranch:
-			less = strings.ToLower(a.Branch) < strings.ToLower(b.Branch)
-		case SortAhead:
-			less = a.Ahead < b.Ahead
-		case SortBehind:
-			less = a.Behind < b.Behind
-		case SortChanges:
-			less = a.Changes < b.Changes
-		case SortStatus:
-			less = a.Status < b.Status
-		}
-		return less
-	})
 }
 
 func (m *Model) clampCursor() {

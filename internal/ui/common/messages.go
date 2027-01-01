@@ -30,6 +30,15 @@ type RepoDiscoveredMsg struct {
 	Ch                  <-chan git.DiscoveryResult
 }
 
+// DiscoveryBatchMsg delivers several discovery results that were queued at the
+// same time, in the order they were sent.
+type DiscoveryBatchMsg struct {
+	Results             []RepoDiscoveredMsg
+	End                 *DiscoveryCompleteMsg // what followed the results, if that was not another result
+	DiscoveryGeneration uint64
+	Ch                  <-chan git.DiscoveryResult
+}
+
 // DiscoveryCompleteMsg is sent when repo discovery finishes.
 type DiscoveryCompleteMsg struct {
 	Complete            bool

@@ -37,9 +37,11 @@ func benchRepos(n int) []git.RepoInfo {
 
 // paintCache shows repos the way startDiscovery shows cached rows.
 func paintCache(a *App, repos []git.RepoInfo) {
-	for _, repo := range repos {
-		a.mainScreen.AddCachedRepo(repo)
-	}
+	a.mainScreen.Batch(func() {
+		for _, repo := range repos {
+			a.mainScreen.AddCachedRepo(repo)
+		}
+	})
 }
 
 // newBenchApp returns an app that renders in colour, as in a real terminal.
@@ -69,29 +71,32 @@ func benchResults(repos []git.RepoInfo) []git.DiscoveryResult {
 
 // BenchmarkDiscovery measures the UI work of a whole scan over rows painted
 // from the cache: App.Update and App.View for every message of the discovery
-// pump, while results are queued faster than the UI takes them.
+// pump, while results are queued faster than the UI takes them. batch=1 is one
+// message per result, batch=32 what the buffer of the discovery channel holds.
 func BenchmarkDiscovery(b *testing.B) {
 	for _, n := range benchSizes {
-		b.Run(fmt.Sprintf("repos=%d/batch=1", n), func(b *testing.B) {
-			repos := benchRepos(n)
-			results := benchResults(repos)
-			for range b.N {
-				b.StopTimer()
-				a := newBenchApp(b)
-				paintCache(a, repos)
-				ch := make(chan git.DiscoveryResult, len(results))
-				for _, result := range results {
-					ch <- result
+		for _, limit := range []int{1, 32, maxDiscoveryBatch} {
+			b.Run(fmt.Sprintf("repos=%d/batch=%d", n, limit), func(b *testing.B) {
+				repos := benchRepos(n)
+				results := benchResults(repos)
+				for range b.N {
+					b.StopTimer()
+					a := newBenchApp(b)
+					paintCache(a, repos)
+					ch := make(chan git.DiscoveryResult, len(results))
+					for _, result := range results {
+						ch <- result
+					}
+					close(ch)
+					b.StartTimer()
+					for a.discovering {
+						a.Update(receiveDiscovery(ch, 0, limit))
+						_ = a.View()
+					}
 				}
-				close(ch)
-				b.StartTimer()
-				for a.discovering {
-					a.Update(waitForDiscovery(ch)())
-					_ = a.View()
-				}
-			}
-			b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(results)), "ns/result")
-		})
+				b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*len(results)), "ns/result")
+			})
+		}
 	}
 }
 
