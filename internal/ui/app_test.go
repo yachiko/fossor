@@ -311,3 +311,34 @@ func runCmds(cmd tea.Cmd) {
 	case <-time.After(time.Second):
 	}
 }
+
+// branchGit records the default branch that branches are compared with.
+type branchGit struct {
+	git.Git
+	asked []string
+}
+
+func (g *branchGit) GetBranches(_ context.Context, _, defaultBranch string) ([]git.BranchInfo, error) {
+	g.asked = append(g.asked, defaultBranch)
+	return nil, nil
+}
+
+func TestOpenManageViewReloadsBranchesForNewDefaultBranch(t *testing.T) {
+	g := &branchGit{}
+	a := NewApp(g, t.TempDir(), false, true, true, "")
+	repo := git.RepoInfo{Path: "/repo", Branch: "main", DefaultBranch: "main"}
+	a.Update(common.SwitchToManageMsg{Repo: repo})
+	a.manageModel.Update(tea.KeyMsg{Type: tea.KeyShiftTab})() // to the Branches tab
+	if _, cmd := a.Update(common.RepoUpdatedMsg{Repo: repo}); cmd != nil {
+		t.Error("an ordinary update reloads the branches")
+	}
+	repo.DefaultBranch = "develop"
+	_, cmd := a.Update(common.RepoUpdatedMsg{Repo: repo})
+	if cmd == nil {
+		t.Fatal("the reload was not passed on")
+	}
+	cmd()
+	if len(g.asked) != 2 || g.asked[1] != "develop" {
+		t.Errorf("loads = %q", g.asked)
+	}
+}

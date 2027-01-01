@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Loading a diff no longer updates the index, whose lock could make an action running at the same time fail.
 - The Merged column of the Branches tab is now right for a branch that is checked out in another worktree. Such a branch was always shown as not merged.
 - The Branches tab shows and acts on a branch by its own name when a tag has the same name. It was listed as `heads/<name>`, which git does not accept for switching or deleting, and a tag named like the default branch was used for the comparison instead of the branch.
+- The Branches tab reloads when the repository's default branch changes while the manage view is open. It kept comparing with the previous one.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

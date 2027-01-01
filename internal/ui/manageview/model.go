@@ -104,6 +104,7 @@ type Model struct {
 	// Branches tab
 	branches          []git.BranchInfo
 	branchesLoaded    bool
+	branchesBase      string // default branch the latest load compares with
 	branchCursor      int
 	branchScroll      int
 	branchInputMode   bool   // true when entering new branch name or rename
@@ -276,8 +277,20 @@ func (m *Model) SetStatus(msg string) {
 	m.statusMsg = msg
 }
 
-func (m *Model) UpdateRepo(repo git.RepoInfo) {
+// UpdateRepo replaces the shown state of the repository. The returned command,
+// which may be nil, reloads what was derived from the previous state.
+func (m *Model) UpdateRepo(repo git.RepoInfo) tea.Cmd {
 	m.Repo = repo
+	// A repository whose state could not be read has no default branch.
+	if repo.DefaultBranch == "" || repo.DefaultBranch == m.branchesBase {
+		return nil
+	}
+	m.branchesRequest++ // drop a load that still compares with the old one
+	m.branchesLoaded = false
+	if m.activeTab != TabBranches {
+		return nil // loaded when the tab is opened
+	}
+	return m.loadBranches()
 }
 
 // SetVerified updates remote verification supplied by the application shell.
@@ -383,6 +396,7 @@ func (m *Model) loadStashDiff(index int) tea.Cmd {
 
 func (m *Model) loadBranches() tea.Cmd {
 	repoPath, defaultBranch := m.Repo.Path, m.Repo.DefaultBranch
+	m.branchesBase = defaultBranch
 	m.branchesRequest++
 	request, session := m.branchesRequest, m.sessionID
 	return func() tea.Msg {

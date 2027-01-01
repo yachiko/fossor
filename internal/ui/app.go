@@ -255,8 +255,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Verified)
 		}
 		if a.manageModel != nil && a.manageModel.Repo.Path == msg.Repo.Path {
-			a.manageModel.UpdateRepo(msg.Repo)
+			reload := a.manageModel.UpdateRepo(msg.Repo)
 			a.updateManageVerification(msg.Repo.Path)
+			return a, reload
 		}
 		return a, nil
 
