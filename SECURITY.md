@@ -49,6 +49,7 @@ Fossor does not perform authentication. It assumes your git credentials are conf
 - All git invocations run with `exec.CommandContext` so they respect cancellation when the TUI shuts down.
 - Bulk pull/fetch parallelism is capped at 8 to avoid resource exhaustion when scanning hundreds of repos.
 - Stale-lock removal is gated behind both an mtime threshold and a `lsof` holder check; PRs that tighten this further are welcome.
+- Credentials in the error output of captured Git processes (user info and token parameters in URLs, `Authorization` headers) are replaced with `***` before Fossor displays or logs it.
 
 ## Verifying a Release
 

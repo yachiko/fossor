@@ -102,6 +102,7 @@ func SaveDiscoveryCache(root string, recursive bool, seq uint64, repos []RepoInf
 	cachedRepos := append([]RepoInfo(nil), repos...)
 	for i := range cachedRepos {
 		cachedRepos[i].Error = nil
+		cachedRepos[i].Remote = RedactCredentials(cachedRepos[i].Remote)
 	}
 	entry := discoveryCacheEntry{RootDir: root, Recursive: recursive, Repos: cachedRepos}
 	found := false
