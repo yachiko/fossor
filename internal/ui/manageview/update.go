@@ -136,8 +136,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.diffLoaded = true
-		m.diffView.SetContent(colorizeDiff(msg.diff))
-		m.diffView.GotoTop()
+		showDiff(&m.diffView, msg.content)
 		return true, nil
 	case commitsLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.commitsRequest) {
@@ -168,6 +167,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashDiffRequest) || msg.entry != m.selectedStashRef() {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		m.stashDiffErr = msg.err
 		if msg.err != nil {
 			m.stashDiffLoaded = false
@@ -175,8 +177,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.stashDiffLoaded = true
-		m.stashDiffView.SetContent(colorizeDiff(msg.diff))
-		m.stashDiffView.GotoTop()
+		showDiff(&m.stashDiffView, msg.content)
 		return true, nil
 	case branchesLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.branchesRequest) {
@@ -198,12 +199,14 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stagedDiffRequest) {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		if msg.err != nil {
 			m.statusMsg = "staged diff: " + msg.err.Error()
 			return true, nil
 		}
-		m.commitDiffView.SetContent(colorizeDiff(msg.diff))
-		m.commitDiffView.GotoTop()
+		showDiff(&m.commitDiffView, msg.content)
 		return true, nil
 	}
 	return false, nil

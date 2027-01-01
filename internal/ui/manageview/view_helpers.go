@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yachiko/fossor/internal/git"
@@ -31,18 +32,62 @@ var (
 	diffLineNum   = lipgloss.NewStyle().Foreground(common.ColorMuted)
 	diffCtxStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#a0a0a0"))
 	diffFileStyle = lipgloss.NewStyle().Bold(true).Foreground(common.ColorAccent).Underline(true)
+	diffCutStyle  = lipgloss.NewStyle().Bold(true).Foreground(common.ColorYellow)
 )
+
+// diffContent returns a viewport holding the rendered diff. Styling the lines
+// and measuring them for the viewport is too slow for Update when the diff is
+// large, so loaders call this in their command. The result does not depend on
+// the panel size: the viewport cuts only the visible lines, when it is drawn.
+func diffContent(d git.Diff) viewport.Model {
+	view := viewport.New(0, 0)
+	view.SetContent(renderDiff(d))
+	return view
+}
+
+// showDiff replaces what a panel shows, starting at the top.
+func showDiff(panel *viewport.Model, content viewport.Model) {
+	content.Width, content.Height = panel.Width, panel.Height
+	*panel = content
+}
+
+// renderDiff styles a diff for display. A truncated one ends with a line saying
+// what is missing.
+func renderDiff(d git.Diff) string {
+	if !d.Truncated() {
+		return colorizeDiff(d.Text)
+	}
+	return colorizeDiff(strings.TrimSuffix(d.Text, "\n")) + diffCutStyle.Render(truncationNotice(d))
+}
+
+func truncationNotice(d git.Diff) string {
+	lineLimit := fmt.Sprintf("%d KiB", git.MaxDiffLineBytes>>10)
+	var notice string
+	switch d.StoppedAt {
+	case git.DiffLimitLines:
+		notice = fmt.Sprintf("… diff truncated after %d,%03d lines", git.MaxDiffLines/1000, git.MaxDiffLines%1000)
+	case git.DiffLimitBytes:
+		notice = fmt.Sprintf("… diff truncated after %d MiB", git.MaxDiffBytes>>20)
+	default:
+		return "… long lines truncated at " + lineLimit
+	}
+	if d.LongLines {
+		notice += " (long lines at " + lineLimit + ")"
+	}
+	return notice
+}
 
 // colorizeDiff applies syntax highlighting to raw diff output.
 func colorizeDiff(raw string) string {
 	if raw == "" {
 		return ""
 	}
-	lines := strings.Split(git.Sanitize(raw), "\n")
+	lines := strings.Split(raw, "\n")
 	var b strings.Builder
 	var oldLine, newLine int
 
 	for _, line := range lines {
+		line = git.Sanitize(line) // per line, because it also replaces line breaks
 		if strings.HasPrefix(line, "diff --git") {
 			parts := strings.SplitN(line, " b/", 2)
 			if len(parts) == 2 {

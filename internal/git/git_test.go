@@ -274,8 +274,8 @@ func TestGetChangesUsesRenameDestinationPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(diff, "rename to renamed-to.txt") {
-		t.Errorf("GetFileDiff() = %q, want the rename", diff)
+	if !strings.Contains(diff.Text, "rename to renamed-to.txt") {
+		t.Errorf("GetFileDiff() = %q, want the rename", diff.Text)
 	}
 }
 
@@ -291,8 +291,8 @@ func TestReadOnlyManageQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(diff, "+new file") {
-		t.Errorf("untracked diff = %q, want file contents", diff)
+	if !strings.Contains(diff.Text, "+new file") {
+		t.Errorf("untracked diff = %q, want file contents", diff.Text)
 	}
 
 	if err := os.WriteFile(filepath.Join(dir, "staged.txt"), []byte("staged\n"), 0644); err != nil {
@@ -305,8 +305,8 @@ func TestReadOnlyManageQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(staged, "+staged") {
-		t.Errorf("staged diff = %q, want staged contents", staged)
+	if !strings.Contains(staged.Text, "+staged") {
+		t.Errorf("staged diff = %q, want staged contents", staged.Text)
 	}
 
 	if _, err := g.RunCommand(ctx, dir, "stash", "push", "-m", "query stash"); err != nil {
@@ -323,8 +323,8 @@ func TestReadOnlyManageQueries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(stashDiff, "+staged") {
-		t.Errorf("stash diff = %q, want stashed contents", stashDiff)
+	if !strings.Contains(stashDiff.Text, "+staged") {
+		t.Errorf("stash diff = %q, want stashed contents", stashDiff.Text)
 	}
 
 	defaultBranch, err := g.GetBranch(ctx, dir)
@@ -390,8 +390,8 @@ func TestGetFileDiffForSubmodule(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(diff, "Submodule vendor/source") || !strings.Contains(diff, "submodule update") {
-		t.Errorf("submodule diff = %q", diff)
+	if !strings.Contains(diff.Text, "Submodule vendor/source") || !strings.Contains(diff.Text, "submodule update") {
+		t.Errorf("submodule diff = %q", diff.Text)
 	}
 }
 

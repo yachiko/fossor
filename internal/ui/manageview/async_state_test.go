@@ -18,11 +18,11 @@ func TestDiffResultMustMatchCurrentSelectionAndRequest(t *testing.T) {
 	if m.diffLoaded {
 		t.Fatal("changing files must clear the previous preview")
 	}
-	m.HandleInternalMsg(diffLoadedMsg{path: "old.go", diff: "old", session: 7, request: 0})
+	m.HandleInternalMsg(diffLoadedMsg{path: "old.go", content: diffContent(git.Diff{Text: "old"}), session: 7, request: 0})
 	if m.diffLoaded {
 		t.Fatal("stale file result replaced the loading preview")
 	}
-	m.HandleInternalMsg(diffLoadedMsg{path: "new.go", diff: "+new", session: 7, request: 1})
+	m.HandleInternalMsg(diffLoadedMsg{path: "new.go", content: diffContent(git.Diff{Text: "+new"}), session: 7, request: 1})
 	if !m.diffLoaded {
 		t.Fatal("current file result was not displayed")
 	}
@@ -39,12 +39,12 @@ func TestStashResultMustMatchCurrentEntryAndRequest(t *testing.T) {
 		t.Fatal("changing stashes must clear the previous preview while the new one loads")
 	}
 
-	m.HandleInternalMsg(stashDiffLoadedMsg{entry: "stash@{0}", diff: "first result", session: 9, path: "/repo", request: 0})
+	m.HandleInternalMsg(stashDiffLoadedMsg{entry: "stash@{0}", content: diffContent(git.Diff{Text: "first result"}), session: 9, path: "/repo", request: 0})
 	if m.stashDiffLoaded {
 		t.Fatal("stale stash result replaced the loading preview")
 	}
 
-	m.HandleInternalMsg(stashDiffLoadedMsg{entry: "stash@{1}", diff: "+second result", session: 9, path: "/repo", request: 1})
+	m.HandleInternalMsg(stashDiffLoadedMsg{entry: "stash@{1}", content: diffContent(git.Diff{Text: "+second result"}), session: 9, path: "/repo", request: 1})
 	if !m.stashDiffLoaded || !strings.Contains(m.stashDiffView.View(), "second result") {
 		t.Fatal("current stash result was not displayed")
 	}
@@ -85,7 +85,7 @@ func TestLoaderErrorsDoNotAppearAsEmptyData(t *testing.T) {
 	m.changes = []git.ChangeInfo{{DestinationPath: "old.go"}, {DestinationPath: "new.go"}}
 	m.diffRequest = 2
 	m.fileCursor = 1
-	m.HandleInternalMsg(diffLoadedMsg{path: "old.go", diff: "old", session: 3, request: 1})
+	m.HandleInternalMsg(diffLoadedMsg{path: "old.go", content: diffContent(git.Diff{Text: "old"}), session: 3, request: 1})
 	if m.diffLoaded {
 		t.Fatal("stale diff populated the current selection")
 	}
