@@ -162,7 +162,7 @@ func selectedPath(t *testing.T, m *Model) string {
 
 func TestSelectionFollowsRepoInsertedAbove(t *testing.T) {
 	m := New(nil, "", "")
-	m.SetSize(80, 11) // three table rows
+	m.SetSize(80, 10) // three table rows
 	for _, name := range []string{"b", "c", "d"} {
 		m.UpdateRepo(git.RepoInfo{Name: name, Path: "/repos/" + name})
 	}

@@ -62,6 +62,9 @@ type App struct {
 	remoteReadAt        map[string]time.Time     // when a status read after a successful fetch was applied
 	rowUpdatedAt        map[string]time.Time     // when a RepoUpdatedMsg last changed the row
 	statusSeq           uint64                   // sequence number of the latest status message
+	errorSeq            uint64                   // sequence number of the displayed, unacknowledged error, or 0
+	errorInManage       bool                     // whether the open manage view shows that error too
+	waitingStatus       *statusMessage           // latest message held back by that error
 	bulkBatches         map[uint64]*bulkProgress // unfinished bulk operations by batch
 
 	width  int
@@ -152,6 +155,10 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 			return a, tea.Quit
 		}
+		if statusCmd := a.acknowledgeError(); statusCmd != nil {
+			_, cmd := a.Update(msg) // nothing is left to acknowledge
+			return a, tea.Batch(statusCmd, cmd)
+		}
 
 	case common.QuitMsg:
 		a.flushCache()
@@ -225,6 +232,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		fm.SetContext(manageCtx, a.manageSession)
 		fm.SetSize(a.width, a.height)
 		a.manageModel = &fm
+		a.errorInManage = false
 		a.screen = screenManage
 		return a, fm.Init()
 
@@ -254,37 +262,31 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			status += ": done"
 		}
-		a.showStatus(status)
-		return a, a.scheduleClearStatus()
+		return a, a.showStatus(statusMessage{text: status, severity: msg.Severity(), autoClear: true})
 
 	case common.BulkOperationTickMsg:
 		refreshCmd := a.bulkRefreshCmd(msg)
-		if summary, complete := a.countBulkTick(msg); complete {
-			a.showMainStatus(summary)
-			return a, tea.Batch(refreshCmd, a.scheduleClearStatus())
+		if summary, severity, complete := a.countBulkTick(msg); complete {
+			return a, tea.Batch(refreshCmd, a.showStatus(statusMessage{text: summary, severity: severity, autoClear: true, mainOnly: true}))
 		}
+		// Progress, even if this repo failed: the summary reports the failure.
 		status := msg.Op + " " + msg.RepoName
 		if msg.Err != nil {
 			status += " (error)"
 		} else {
 			status += " done"
 		}
-		a.showMainStatus(status)
-		return a, refreshCmd
+		return a, tea.Batch(refreshCmd, a.showStatus(statusMessage{text: status, mainOnly: true}))
 
 	case common.StatusMsg:
-		a.showStatus(msg.Text)
-		if msg.AutoClear {
-			return a, a.scheduleClearStatus()
-		}
-		return a, nil
+		return a, a.showStatus(statusMessage{text: msg.Text, severity: msg.Severity, autoClear: msg.AutoClear})
 
 	case common.StatusClearMsg:
 		a.mainScreen.ClearStatus(msg.Seq)
 		if a.manageModel != nil {
 			a.manageModel.ClearStatus(msg.Seq)
 		}
-		return a, nil
+		return a, a.errorExpired(msg.Seq)
 
 	case common.RefreshTickMsg:
 		// Periodic background refresh — only when on main screen and not discovering
@@ -363,6 +365,9 @@ func (a *App) startDiscovery() tea.Cmd {
 		Coordinator: a.coordinator,
 		CachedRepos: cachedRepos,
 	}
+
+	// The first result can take a while on a large tree or a slow disk.
+	a.updateProgress()
 
 	ch := git.Discover(ctx, opts)
 	return waitForDiscovery(ch, a.discoveryGeneration)
@@ -493,7 +498,7 @@ func (a *App) flushCache() {
 
 // countBulkTick records one bulk result. When it is the last of its batch to
 // arrive, the batch is released and its summary returned.
-func (a *App) countBulkTick(msg common.BulkOperationTickMsg) (summary string, complete bool) {
+func (a *App) countBulkTick(msg common.BulkOperationTickMsg) (summary string, severity common.Severity, complete bool) {
 	progress := a.bulkBatches[msg.Batch]
 	if progress == nil {
 		progress = &bulkProgress{}
@@ -504,10 +509,13 @@ func (a *App) countBulkTick(msg common.BulkOperationTickMsg) (summary string, co
 		progress.failed = append(progress.failed, msg.RepoName)
 	}
 	if progress.done < msg.Total {
-		return "", false
+		return "", common.Info, false
 	}
 	delete(a.bulkBatches, msg.Batch)
-	return progress.summary(msg.Op), true
+	if len(progress.failed) > 0 {
+		severity = common.Error
+	}
+	return progress.summary(msg.Op), severity, true
 }
 
 // maxFailedNames caps the failed repos named in a bulk summary, which has to
@@ -554,19 +562,70 @@ func (a *App) scheduleAutoRefresh() tea.Cmd {
 	})
 }
 
-// showMainStatus shows a transient message on the main screen only.
-func (a *App) showMainStatus(text string) {
-	a.statusSeq++
-	a.mainScreen.SetStatus(text, a.statusSeq)
+// statusMessage is a transient message for the status bar.
+type statusMessage struct {
+	text      string
+	severity  common.Severity
+	autoClear bool // errors clear in any case
+	mainOnly  bool // not shown in the manage view
 }
 
-// showStatus shows a transient message on the main screen and, if it is open,
-// the manage view.
-func (a *App) showStatus(text string) {
-	a.showMainStatus(text)
-	if a.manageModel != nil {
-		a.manageModel.SetStatus(text, a.statusSeq)
+// showStatus is the only place that shows transient messages, on the main
+// screen and, if it is open, the manage view. It returns the command that clears
+// the message, if any.
+//
+// A message replaces the one before, except that an informational message never
+// takes the place of an error that the user has not had a chance to react to. It
+// waits until the error clears or a key press acknowledges it. Only the latest
+// waiting message is kept, and a newer error drops it.
+func (a *App) showStatus(msg statusMessage) tea.Cmd {
+	isError := msg.severity == common.Error
+	if a.errorSeq != 0 && !isError {
+		a.waitingStatus = &msg
+		return nil
 	}
+	a.statusSeq++
+	a.errorSeq, a.waitingStatus = 0, nil
+	inManage := a.manageModel != nil && !msg.mainOnly
+	if isError {
+		a.errorSeq, a.errorInManage = a.statusSeq, inManage
+	}
+	a.mainScreen.SetStatus(msg.text, a.statusSeq)
+	if inManage {
+		a.manageModel.SetStatus(msg.text, a.statusSeq)
+	}
+	if !msg.autoClear && !isError {
+		return nil
+	}
+	return a.scheduleClearStatus()
+}
+
+// errorExpired ends the protection of the error shown with seq. It does nothing
+// if seq is not the protected error.
+func (a *App) errorExpired(seq uint64) tea.Cmd {
+	if seq != a.errorSeq {
+		return nil
+	}
+	return a.releaseError()
+}
+
+// acknowledgeError ends the protection of an error on a key press, if the active
+// screen shows it. The error itself stays until it is replaced or its time ends.
+func (a *App) acknowledgeError() tea.Cmd {
+	if a.screen == screenManage && !a.errorInManage {
+		return nil
+	}
+	return a.releaseError()
+}
+
+// releaseError lets informational messages replace the error, if there is one,
+// and shows the one that waited for it.
+func (a *App) releaseError() tea.Cmd {
+	a.errorSeq = 0
+	if a.waitingStatus == nil {
+		return nil
+	}
+	return a.showStatus(*a.waitingStatus)
 }
 
 // scheduleClearStatus clears the latest status message after statusClearDelay,

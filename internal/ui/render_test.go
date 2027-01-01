@@ -2,6 +2,8 @@ package ui
 
 import (
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -192,5 +194,26 @@ func TestLongOperationErrorKeepsFrameHeight(t *testing.T) {
 		if strings.Contains(line, "?") || !strings.Contains(line, "…") {
 			t.Errorf("width %d: status line = %q, want truncated first line", width, line)
 		}
+	}
+}
+
+func TestFirstFrameShowsScan(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cached=%v", cached), func(t *testing.T) {
+			useTempCache(t)
+			root := t.TempDir()
+			if cached {
+				repo := git.RepoInfo{Path: filepath.Join(root, "alpha"), Name: "alpha", Branch: "main", DefaultBranch: "main", Status: git.StatusUpToDate}
+				git.SaveDiscoveryCache(root, false, git.NextDiscoveryCacheSeq(), []git.RepoInfo{repo})
+			}
+			a := NewApp(git.NewExecGit(), root, false, true, true, "")
+			t.Cleanup(func() { a.cancelApp() })
+			a.Init() // the commands it returns, which deliver results, are not run
+			a.Update(tea.WindowSizeMsg{Width: 120, Height: 20})
+			assertProgress(t, a, "Scanning... (0 repos found")
+			if got := strings.Contains(a.View(), "stale"); got != cached {
+				t.Errorf("cached row shown = %v, want %v:\n%s", got, cached, a.View())
+			}
+		})
 	}
 }

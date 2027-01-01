@@ -47,7 +47,7 @@ For first-run speed, skip the network fetch on startup:
 fossor ~/code --no-fetch
 ```
 
-You'll land on the **main screen** — a table of every repo Fossor discovered, with columns for `Name`, `Branch`, `Ahead`, `Behind`, `Changes`, `Status`. The header line summarizes how many repos sit in each state.
+You'll land on the **main screen** — a table of every repo Fossor discovered, with columns for `Name`, `Branch`, `Ahead`, `Behind`, `Changes`, `Status`. The header line summarizes how many repos sit in each state. In a terminal narrower than 76 columns, the less important columns shrink or disappear, and the name and status stay; the screen needs at least 27 columns and 8 lines to show both.
 
 ## 3. Navigate the Main Screen
 

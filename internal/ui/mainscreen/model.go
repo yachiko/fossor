@@ -169,6 +169,15 @@ func (m *Model) Init() tea.Cmd {
 func (m *Model) SetSize(w, h int) {
 	m.width = w
 	m.height = h
+
+	// Scroll a long search text within what the indent, prompt, cursor and the
+	// longest filter label leave, instead of cutting off its end.
+	m.searchText.Width = max(1, w-len("  > ")-1-len(" [Non-default]"))
+	m.searchText.SetCursor(m.searchText.Position())
+
+	// Keep the cursor visible, and use new lines for rows that were above.
+	m.scrollOffset = min(m.scrollOffset, len(m.visibleRows())-m.TableHeight())
+	m.clampScroll()
 }
 
 // SetStatus shows a transient message, without a spinner, on top of any
@@ -195,16 +204,6 @@ func (m *Model) SetProgress(msg string) {
 // SetSpinner stores the rendered spinner frame shown by progress messages.
 func (m *Model) SetSpinner(frame string) {
 	m.spinner = frame
-}
-
-// TableHeight returns the number of visible table rows.
-func (m *Model) TableHeight() int {
-	// title(1) + blank(1) + search/filter(1) + header(1) + top_sep(1) + bottom_sep(1) + statusbar(2) = 8
-	h := m.height - 8
-	if h < 1 {
-		h = 1
-	}
-	return h
 }
 
 // clampScroll adjusts scrollOffset so the cursor is always visible.

@@ -3,6 +3,7 @@ package mainscreen
 import (
 	"context"
 	"os/exec"
+	"slices"
 	"strings"
 	"time"
 
@@ -283,19 +284,44 @@ func (m *Model) switchDefaultSelected() tea.Cmd {
 // otherwise be left behind.
 const bulkOpConcurrency = 8
 
-func (m *Model) switchDefaultAll() tea.Cmd {
-	g, ctx := m.Git, m.operationContext()
-	var repos []git.RepoInfo
+// bulkTargets returns the visible repos that a bulk operation can work on. If
+// there are none, reason says why; op completes "no visible repos to ...".
+// unread is the number of visible repos left out because they have not been read.
+func (m *Model) bulkTargets(op string) (repos []git.RepoInfo, unread int, reason string) {
 	for _, idx := range m.visibleIndices() {
-		r := m.Repos[idx]
-		if m.IsActionable(r) && r.Branch != r.DefaultBranch {
+		if r := m.Repos[idx]; m.IsActionable(r) {
 			repos = append(repos, r)
+		} else {
+			unread++
 		}
 	}
+	switch {
+	case len(repos) > 0:
+	case unread > 0:
+		reason = "No visible repos to " + op + " yet: the scan has not read them"
+	default:
+		reason = "No visible repos to " + op
+	}
+	return repos, unread, reason
+}
+
+// nothingToDo reports why a bulk operation did not start.
+func nothingToDo(reason string) tea.Cmd {
+	return func() tea.Msg { return common.StatusMsg{Text: reason, AutoClear: true} }
+}
+
+func (m *Model) switchDefaultAll() tea.Cmd {
+	g, ctx := m.Git, m.operationContext()
+	repos, unread, reason := m.bulkTargets("switch")
+	if reason != "" {
+		return nothingToDo(reason)
+	}
+	repos = slices.DeleteFunc(repos, func(r git.RepoInfo) bool { return r.Branch == r.DefaultBranch })
 	if len(repos) == 0 {
-		return func() tea.Msg {
-			return common.StatusMsg{Text: "All visible repos already on default branch", AutoClear: true}
+		if unread > 0 {
+			return nothingToDo("All visible repos read so far already on default branch")
 		}
+		return nothingToDo("All visible repos already on default branch")
 	}
 	m.bulkBatch++
 	batch, total := m.bulkBatch, len(repos)
@@ -319,17 +345,9 @@ func (m *Model) switchDefaultAll() tea.Cmd {
 }
 
 func (m *Model) pullAll() tea.Cmd {
-	var repos []git.RepoInfo
-	for _, idx := range m.visibleIndices() {
-		r := m.Repos[idx]
-		if m.IsActionable(r) {
-			repos = append(repos, r)
-		}
-	}
-	if len(repos) == 0 {
-		return func() tea.Msg {
-			return common.StatusMsg{Text: "No visible repos ready to pull", AutoClear: true}
-		}
+	repos, _, reason := m.bulkTargets("pull")
+	if reason != "" {
+		return nothingToDo(reason)
 	}
 	m.bulkBatch++
 	batch, total := m.bulkBatch, len(repos)
@@ -363,17 +381,9 @@ func (m *Model) pullAll() tea.Cmd {
 }
 
 func (m *Model) fetchAll() tea.Cmd {
-	var repos []git.RepoInfo
-	for _, idx := range m.visibleIndices() {
-		r := m.Repos[idx]
-		if m.IsActionable(r) {
-			repos = append(repos, r)
-		}
-	}
-	if len(repos) == 0 {
-		return func() tea.Msg {
-			return common.StatusMsg{Text: "No visible repos ready to fetch", AutoClear: true}
-		}
+	repos, _, reason := m.bulkTargets("fetch")
+	if reason != "" {
+		return nothingToDo(reason)
 	}
 	m.bulkBatch++
 	batch, total := m.bulkBatch, len(repos)
