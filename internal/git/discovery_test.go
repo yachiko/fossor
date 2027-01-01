@@ -65,6 +65,8 @@ func (g *discoveryTestGit) GetStagedDiff(context.Context, string) (Diff, error) 
 func (g *discoveryTestGit) GetStashes(context.Context, string) ([]StashInfo, error) {
 	return nil, nil
 }
+func (g *discoveryTestGit) PopStash(context.Context, string, string) error  { panic("unexpected call") }
+func (g *discoveryTestGit) DropStash(context.Context, string, string) error { panic("unexpected call") }
 func (g *discoveryTestGit) GetStashDiff(context.Context, string, string) (Diff, error) {
 	return Diff{}, nil
 }
