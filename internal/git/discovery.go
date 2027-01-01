@@ -178,8 +178,9 @@ type familyOutcome struct {
 	fetchErr error
 	// fetchedAt is when a successful fetch started; zero if none ran.
 	fetchedAt time.Time
-	// recent means that an earlier run's fetch stands in for this one.
-	recent bool
+	// noFetch means that no fetch was attempted, so no ref can have moved and the
+	// first status read of each checkout stands.
+	noFetch bool
 	// defaultBranch is empty when the remote has no HEAD. A zero
 	// defaultBranchCheckedAt means that nothing was confirmed.
 	defaultBranch          string
@@ -208,7 +209,7 @@ func recentlyFetched(leader RepoInfo, now time.Time) bool {
 // shares the default branch leader knows, which a new sibling may lack.
 func recentOutcome(leader RepoInfo) *familyOutcome {
 	return &familyOutcome{
-		recent:                 true,
+		noFetch:                true,
 		defaultBranch:          leader.DefaultBranch,
 		defaultBranchCheckedAt: leader.DefaultBranchCheckedAt,
 	}
@@ -228,6 +229,18 @@ func (o *familyOutcome) applyDefaultBranch(repo RepoInfo) RepoInfo {
 		}
 	}
 	return repo
+}
+
+// unchangedResult completes repo from its first status read after an outcome
+// without a fetch.
+func (o *familyOutcome) unchangedResult(repo RepoInfo) DiscoveryResult {
+	return DiscoveryResult{
+		Repo:           o.applyDefaultBranch(repo),
+		FetchErr:       o.fetchErr,
+		Path:           repo.Path,
+		Revision:       o.revision,
+		CoordinatorKey: repo.CoordinatorKey(),
+	}
 }
 
 // defaultBranchConfirmation is shared by all families of one coordinator key:
@@ -262,8 +275,9 @@ type remoteFamily struct {
 //     such as a new worktree: they share one ref store and remote.
 //   - If it was not, a fetch runs even if a later sibling has a recent record.
 //
-// Members of a recently fetched family need neither network nor a second status
-// read, so their results go straight to results and never wait for a worker.
+// Members of a family without a fetch, such as a recently fetched one, need neither
+// network nor a second status read, so their results go straight to results and
+// never wait for a worker.
 func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-chan familyFetched, workers chan<- refreshJob, results chan<- DiscoveryResult) {
 	defer close(workers)
 	var pending []refreshJob
@@ -272,6 +286,14 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-cha
 	confirmations := make(map[string]*defaultBranchConfirmation) // by coordinator key
 	unfetched := 0                                               // families whose leader is queued or fetching
 
+	settle := func(repo RepoInfo, outcome *familyOutcome) {
+		// A checkout whose first status read failed still gets its second one.
+		if outcome.noFetch && repo.Error == nil {
+			ready = append(ready, outcome.unchangedResult(repo))
+		} else {
+			pending = append(pending, refreshJob{repo: repo, outcome: outcome})
+		}
+	}
 	accept := func(repo RepoInfo) {
 		key := familyKeyOf(repo)
 		family := families[key]
@@ -291,21 +313,15 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-cha
 			pending = append(pending, refreshJob{repo: repo, confirmation: confirmation})
 		case family.outcome == nil:
 			family.waiting = append(family.waiting, repo)
-		case family.outcome.recent && repo.Error == nil:
-			ready = append(ready, DiscoveryResult{
-				Repo:           family.outcome.applyDefaultBranch(repo),
-				Path:           repo.Path,
-				CoordinatorKey: key.coordinator,
-			})
 		default:
-			pending = append(pending, refreshJob{repo: repo, outcome: family.outcome})
+			settle(repo, family.outcome)
 		}
 	}
 	publish := func(done familyFetched) {
 		family := families[done.key]
 		unfetched--
 		for _, repo := range family.waiting {
-			pending = append(pending, refreshJob{repo: repo, outcome: done.outcome})
+			settle(repo, done.outcome)
 		}
 		family.waiting = nil
 		family.outcome = done.outcome
@@ -370,13 +386,17 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-cha
 // runs, even if siblings have none: they share origin and one set of refs.
 // Otherwise one query runs. Leaders for other remotes wait for it and reuse the
 // answer, so they hold at most one worker per remote.
+//
+// A repository without the leader's remote needs no fetch, and one without origin
+// no query: there is nothing remote to compare with.
 func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *OperationCoordinator, confirmation *defaultBranchConfirmation) *familyOutcome {
 	outcome := &familyOutcome{}
 	var startedAt time.Time
 	fetch := func(ctx context.Context) error {
 		target, err := resolveRemote(ctx, g, leader)
 		if err != nil {
-			return nil // without the remote there is nothing to fetch
+			outcome.noFetch = true
+			return nil
 		}
 		startedAt = time.Now()
 		return boundedFetch(ctx, g, leader.Path, target)
@@ -391,7 +411,7 @@ func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *Opera
 	} else {
 		outcome.fetchErr = fetch(ctx)
 	}
-	if outcome.fetchErr != nil {
+	if outcome.fetchErr != nil || outcome.noFetch {
 		return outcome
 	}
 	outcome.fetchedAt = startedAt
@@ -399,6 +419,9 @@ func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *Opera
 		if time.Since(leader.DefaultBranchCheckedAt) < remoteDefaultBranchTTL {
 			confirmation.branch = leader.DefaultBranch
 			confirmation.checkedAt = leader.DefaultBranchCheckedAt
+			return
+		}
+		if _, err := lookUpRemote(ctx, g, leader.Path, "origin"); err != nil {
 			return
 		}
 		branch, err := g.GetRemoteDefaultBranch(ctx, leader.Path)
@@ -424,6 +447,9 @@ func refreshMember(ctx context.Context, local RepoInfo, g Git, outcome *familyOu
 	if outcome.skipped {
 		result.Skipped = true
 		return result
+	}
+	if outcome.noFetch && local.Error == nil {
+		return outcome.unchangedResult(local)
 	}
 	result.FetchErr = outcome.fetchErr
 	info, err := g.RefreshStatus(ctx, local)

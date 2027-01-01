@@ -64,6 +64,8 @@ Unless `--no-fetch` is used, each local result then goes to a scheduler, which q
 - `git remote get-url <remote>` and `git fetch --prune -- <remote>` run once per repository and remote, in the first checkout to arrive whose branch tracks that remote (`origin` when it has no upstream, `.` when it tracks a local branch)
 - `git ls-remote --symref origin HEAD` runs at most once per repository, and only when the checkout that would run it has not had its default branch confirmed against the remote in the last 24 hours
 
+Without that remote there is no fetch and no second status read, and the rows become verified: there is nothing remote to compare with. Without `origin` there is no `ls-remote`.
+
 Nothing is queued for a repository and remote that discovery already fetched within the last five minutes ([rationale](design-choices.md#recent-fetches-are-not-repeated)). The first checkout to arrive decides this from its record in the [discovery cache](#discovery-cache): a successful fetch of the same remote, less than five minutes old. Its siblings follow that decision, whatever their own records say. Their rows become verified without a network call or a second status read; only a checkout whose first read failed is read again.
 
 After a fetch, every checkout runs `git status --porcelain=v2 --branch` via `Git.RefreshStatus` (identity is retained) and applies its remote's fetch error and the shared default branch. Checkouts that arrive during their remote's fetch wait in the scheduler without occupying a fetch worker; later ones reuse its result.
