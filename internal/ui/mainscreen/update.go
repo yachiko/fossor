@@ -427,7 +427,9 @@ func RefreshRepoCmd(g git.Git, path string, fetch bool, contexts ...context.Cont
 	}
 }
 
-// RefreshSelected fetches and refreshes the currently selected repo in the background.
+// RefreshSelected fetches and refreshes the currently selected repo in the
+// background. The result carries the outcome of the fetch, unless a user
+// operation pre-empted it, and no message for the status bar.
 func (m *Model) RefreshSelected(g git.Git) tea.Cmd {
 	repo, ok := m.SelectedRepo()
 	if !ok {
@@ -435,18 +437,25 @@ func (m *Model) RefreshSelected(g git.Git) tea.Cmd {
 	}
 	return func() tea.Msg {
 		ctx := m.operationContext()
+		ran := true
+		var revision uint64
+		var fetchErr error
 		if m.Coordinator != nil {
-			_, _, _ = m.Coordinator.Run(ctx, repo.CoordinatorKey(), false, func(ctx context.Context) error {
+			revision, ran, fetchErr = m.Coordinator.Run(ctx, repo.CoordinatorKey(), false, func(ctx context.Context) error {
 				return git.BackgroundFetch(ctx, g, repo.Path)
 			})
 		} else {
-			_ = git.BackgroundFetch(ctx, g, repo.Path)
+			fetchErr = git.BackgroundFetch(ctx, g, repo.Path)
 		}
 		readAt := time.Now()
 		info, err := g.GetRepoInfo(ctx, repo.Path)
-		if err == nil {
-			return common.RepoUpdatedMsg{Repo: info, ReadAt: readAt}
+		if err != nil || ctx.Err() != nil {
+			return nil
 		}
-		return nil
+		msg := common.RepoUpdatedMsg{Repo: info, ReadAt: readAt}
+		if ran {
+			msg.Verified, msg.RemoteError, msg.Err, msg.Revision = fetchErr == nil, fetchErr != nil, fetchErr, revision
+		}
+		return msg
 	}
 }

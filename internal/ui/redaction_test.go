@@ -148,6 +148,7 @@ func TestCredentialsNeverLeaveGitErrors(t *testing.T) {
 		{"retried discovery fetch", func(p *leakProbe) {
 			p.run(p.update(common.RepoDiscoveredMsg{Path: p.path, Skipped: true, DiscoveryGeneration: p.a.discoveryGeneration, Ch: closedDiscovery()}))
 		}, "repo: repository 'http://"},
+		{"auto-refresh", func(p *leakProbe) { p.run(p.a.mainScreen.RefreshSelected(p.a.git)) }, "repo: repository 'http://"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newLeakProbe(t)

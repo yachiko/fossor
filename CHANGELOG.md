@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Bulk pull and fetch include rows marked as a remote error, so pressing `P` or `F` again retries them, and show a message when no visible repo is eligible instead of doing nothing.
 - A default branch confirmed against the remote is no longer replaced by local detection when a repo is refreshed. Previously, in repos whose local `origin/HEAD` is missing or outdated, auto-refresh, pull, fetch, switch or a visit to the manage view brought back the wrong default branch and status, and switch-to-default and rebase then targeted that branch.
 - Rows no longer stay dimmed after the scan when you act on a repository while its discovery fetch is pending. A fetch that the action displaced, including those of sibling worktrees, now runs afterwards, and a fetch result that arrives after the action still updates the default branch, `Ahead` / `Behind` and the remote state without undoing what the action changed. `Scan complete` appears once these rows are done.
+- The periodic auto-refresh now updates the `remote error` state of the selected repo: a success clears it and a failure sets it with its reason, without a status message. Previously the outcome was ignored, so a row could stay marked for the rest of the session although its remote was reachable again. With `--no-fetch`, auto-refresh still leaves the state alone.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
