@@ -14,6 +14,9 @@ const (
 	maxDebugLogSize = 5 << 20
 	// debugLogBuffer is how many bytes of complete lines are held back.
 	debugLogBuffer = 32 << 10
+	// debugLogGrace is how long stopping waits for a cancelled scan to write its
+	// summary, which matters most when the user quit because the scan took too long.
+	debugLogGrace = 2 * time.Second
 )
 
 // activeDebugLog is nil unless debugging is enabled, which is decided once, by
@@ -27,6 +30,8 @@ type debugFile struct {
 	mu   sync.Mutex
 	file *os.File // nil once closed
 	buf  []byte
+
+	scans atomic.Int64 // scans whose record is incomplete
 }
 
 // StartDebugLog enables the debug log at ~/.cache/fossor/debug.log if
@@ -46,6 +51,9 @@ func StartDebugLog() (stop func()) {
 	}
 	activeDebugLog.Store(log)
 	return func() {
+		for deadline := time.Now().Add(debugLogGrace); log.scans.Load() > 0 && time.Now().Before(deadline); {
+			time.Sleep(time.Millisecond)
+		}
 		activeDebugLog.CompareAndSwap(log, nil)
 		log.close()
 	}

@@ -234,8 +234,8 @@ func TestFamilyLeaderDecidesDefaultBranchQuery(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			g := &discoveryTestGit{remoteDefault: "develop", remoteDefaultErr: tt.remoteErr}
 			start := time.Now()
-			outcome := fetchFamily(context.Background(), checkout{repo: tt.leader, remote: "origin"}, g, nil, newHostHealth(), &defaultBranchConfirmation{})
-			got := refreshMember(context.Background(), tt.sibling, g, outcome)
+			outcome := fetchFamily(context.Background(), checkout{repo: tt.leader, remote: "origin"}, g, nil, newHostHealth(), &defaultBranchConfirmation{}, nil)
+			got := refreshMember(context.Background(), tt.sibling, g, outcome, nil)
 			if g.remoteDefaultCalls != tt.wantQueries {
 				t.Errorf("queries = %d, want %d", g.remoteDefaultCalls, tt.wantQueries)
 			}
@@ -468,7 +468,7 @@ func TestDispatchRefreshesRetriesAfterSkippedFamily(t *testing.T) {
 	input := make(chan checkout)
 	fetched := make(chan familyFetched)
 	jobs := make(chan refreshJob)
-	go dispatchRefreshes(ctx, input, fetched, jobs, nil)
+	go dispatchRefreshes(ctx, input, fetched, jobs, nil, nil)
 	member := func(path string) checkout {
 		return checkout{repo: RepoInfo{Path: path, CommonGitDir: "/family"}, remote: "origin"}
 	}

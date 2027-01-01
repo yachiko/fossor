@@ -244,7 +244,7 @@ func TestFindReposStreamsCandidatesAndStopsEarly(t *testing.T) {
 	}
 
 	var all []string
-	if !findRepos(context.Background(), root, true, func(path string) bool {
+	if !findRepos(context.Background(), root, true, nil, func(path string) bool {
 		all = append(all, path)
 		return true
 	}) {
@@ -255,7 +255,7 @@ func TestFindReposStreamsCandidatesAndStopsEarly(t *testing.T) {
 	}
 
 	var seen []string
-	if findRepos(context.Background(), root, true, func(path string) bool {
+	if findRepos(context.Background(), root, true, nil, func(path string) bool {
 		seen = append(seen, path)
 		return false
 	}) {
@@ -281,7 +281,7 @@ func makeDirs(t *testing.T, root string, dirs ...string) {
 func expectRecursiveCandidates(t *testing.T, root string, want ...string) {
 	t.Helper()
 	var got []string
-	if !findRepos(context.Background(), root, true, func(path string) bool {
+	if !findRepos(context.Background(), root, true, nil, func(path string) bool {
 		rel, err := filepath.Rel(root, path)
 		if err != nil {
 			t.Fatal(err)
@@ -365,7 +365,7 @@ func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	var seen []string
-	if findRepos(ctx, root, true, func(path string) bool {
+	if findRepos(ctx, root, true, nil, func(path string) bool {
 		seen = append(seen, filepath.Base(path))
 		if len(seen) == 2 {
 			cancel()
@@ -381,7 +381,7 @@ func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
 
 // refreshRepo runs a lone checkout's refresh the way a fetch worker does.
 func refreshRepo(ctx context.Context, local RepoInfo, g Git, coordinator *OperationCoordinator) DiscoveryResult {
-	return refreshMember(ctx, local, g, fetchFamily(ctx, newCheckout(ctx, g, newRemoteConfigs(), local), g, coordinator, newHostHealth(), &defaultBranchConfirmation{}))
+	return refreshMember(ctx, local, g, fetchFamily(ctx, newCheckout(ctx, g, newRemoteConfigs(), local), g, coordinator, newHostHealth(), &defaultBranchConfirmation{}, nil), nil)
 }
 
 func TestRefreshRepoOnlyRereadsStatus(t *testing.T) {

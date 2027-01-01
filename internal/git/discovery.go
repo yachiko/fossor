@@ -50,6 +50,8 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 
 	go func() {
 		defer close(ch)
+		timing := newScanTiming(opts)
+		defer timing.end(ctx)
 		paths := make(chan string)
 		var refreshInput chan checkout
 		refreshes := make(chan refreshJob)
@@ -63,7 +65,9 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 			go func() {
 				defer localWG.Done()
 				for path := range paths {
-					info, err := opts.Git.GetRepoInfo(ctx, path)
+					read := timing.startRead(ctx, path)
+					info, err := opts.Git.GetRepoInfo(read.ctx, path)
+					read.done(info, err)
 					if err != nil {
 						continue
 					}
@@ -79,7 +83,10 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 							info.Status = computeStatus(info)
 						}
 					}
-					if !sendDiscovery(ctx, ch, DiscoveryResult{Repo: info, Path: path, Local: true}) {
+					sending := timing.now()
+					sent := sendDiscovery(ctx, ch, DiscoveryResult{Repo: info, Path: path, Local: true})
+					timing.waited(localPhase, sending)
+					if !sent {
 						return
 					}
 					if opts.Fetch && !sendCheckout(ctx, refreshInput, newCheckout(ctx, opts.Git, configs, info)) {
@@ -98,7 +105,9 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 					for job := range refreshes {
 						outcome := job.outcome
 						if outcome == nil {
-							outcome = fetchFamily(ctx, job.checkout, opts.Git, opts.Coordinator, hosts, job.confirmation)
+							job.timing.start()
+							outcome = fetchFamily(ctx, job.checkout, opts.Git, opts.Coordinator, hosts, job.confirmation, job.timing)
+							job.timing.finish(ctx, outcome)
 							done := familyFetched{leader: job.checkout, outcome: outcome}
 							if outcome.noRemote {
 								done.config = configs.load(ctx, opts.Git, job.repo)
@@ -112,8 +121,11 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 								continue // the scheduler queues it again
 							}
 						}
-						result := refreshMember(ctx, job.repo, opts.Git, outcome)
-						if !sendDiscovery(ctx, ch, result) {
+						result := refreshMember(ctx, job.repo, opts.Git, outcome, timing)
+						sending := timing.now()
+						sent := sendDiscovery(ctx, ch, result)
+						timing.waited(remotePhase, sending)
+						if !sent {
 							return
 						}
 					}
@@ -122,17 +134,23 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 			schedulerWG.Add(1)
 			go func() {
 				defer schedulerWG.Done()
-				dispatchRefreshes(ctx, refreshInput, fetched, refreshes, ch)
+				dispatchRefreshes(ctx, refreshInput, fetched, refreshes, ch, timing)
 			}()
 		}
 
 		// Candidates stream to status workers as the walk finds them; the
 		// workers' first Git call rejects submodules and invalid directories.
-		if !findRepos(ctx, opts.RootDir, opts.Recursive, func(path string) bool {
-			return sendPath(ctx, paths, path)
-		}) {
-			close(paths)
-			localWG.Wait()
+		walked := findRepos(ctx, opts.RootDir, opts.Recursive, timing, func(path string) bool {
+			found := timing.now()
+			sent := sendPath(ctx, paths, path)
+			timing.handedOver(found)
+			return sent
+		})
+		timing.walkDone()
+		close(paths)
+		localWG.Wait()
+		timing.localDone()
+		if !walked {
 			if opts.Fetch {
 				close(refreshInput)
 				schedulerWG.Wait()
@@ -140,8 +158,6 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 			}
 			return
 		}
-		close(paths)
-		localWG.Wait()
 		if !sendDiscovery(ctx, ch, DiscoveryResult{LocalDone: true}) {
 			if opts.Fetch {
 				close(refreshInput)
@@ -166,6 +182,7 @@ type refreshJob struct {
 	checkout
 	outcome      *familyOutcome
 	confirmation *defaultBranchConfirmation // set for leaders only
+	timing       *groupTiming               // set for leaders only
 }
 
 // familyKey identifies checkouts that one fetch can serve: they share refs and
@@ -279,6 +296,7 @@ type familyFetched struct {
 type remoteFamily struct {
 	outcome *familyOutcome // nil while the leader is queued or fetching
 	waiting []checkout
+	timing  *groupTiming
 }
 
 // dispatchRefreshes decouples local status workers from slow remote operations
@@ -299,7 +317,7 @@ type remoteFamily struct {
 //
 // If a family's remote does not exist, the members that guessed it join the
 // families of the remotes that the configuration names for them.
-func dispatchRefreshes(ctx context.Context, input <-chan checkout, fetched <-chan familyFetched, workers chan<- refreshJob, results chan<- DiscoveryResult) {
+func dispatchRefreshes(ctx context.Context, input <-chan checkout, fetched <-chan familyFetched, workers chan<- refreshJob, results chan<- DiscoveryResult, timing *scanTiming) {
 	defer close(workers)
 	var pending []refreshJob
 	var ready []DiscoveryResult
@@ -323,24 +341,27 @@ func dispatchRefreshes(ctx context.Context, input <-chan checkout, fetched <-cha
 		key := c.familyKey()
 		family := families[key]
 		if family == nil && recentlyFetched(c, time.Now()) {
-			family = &remoteFamily{outcome: recentOutcome(c.repo)}
+			family = &remoteFamily{outcome: recentOutcome(c.repo), timing: timing.group(c)}
+			family.timing.recent()
 			families[key] = family
 		}
 		switch {
 		case family == nil:
-			families[key] = &remoteFamily{}
+			family = &remoteFamily{timing: timing.group(c)}
+			families[key] = family
 			unfetched++
 			confirmation := confirmations[key.coordinator]
 			if confirmation == nil {
 				confirmation = &defaultBranchConfirmation{}
 				confirmations[key.coordinator] = confirmation
 			}
-			pending = append(pending, refreshJob{checkout: c, confirmation: confirmation})
+			pending = append(pending, refreshJob{checkout: c, confirmation: confirmation, timing: family.timing})
 		case family.outcome == nil:
 			family.waiting = append(family.waiting, c)
 		default:
 			settle(c, family.outcome)
 		}
+		family.timing.join()
 	}
 	publish := func(done familyFetched) {
 		key := done.leader.familyKey()
@@ -350,10 +371,12 @@ func dispatchRefreshes(ctx context.Context, input <-chan checkout, fetched <-cha
 			configs[key.coordinator] = done.config
 			if done.leader.guessed {
 				delete(families, key)
+				family.timing.leave(1)
 				accept(done.leader)
 			} else {
 				family.outcome = done.outcome
 			}
+			family.timing.leave(len(family.waiting)) // accept counts them again
 			for _, c := range family.waiting {
 				accept(c)
 			}
@@ -429,7 +452,7 @@ func dispatchRefreshes(ctx context.Context, input <-chan checkout, fetched <-cha
 // A repository without the leader's remote needs no fetch, and one without origin
 // no query: there is nothing remote to compare with. A host that hosts reports as
 // unresponsive is not contacted either, which is an error for a fetch.
-func fetchFamily(ctx context.Context, leading checkout, g Git, coordinator *OperationCoordinator, hosts *hostHealth, confirmation *defaultBranchConfirmation) *familyOutcome {
+func fetchFamily(ctx context.Context, leading checkout, g Git, coordinator *OperationCoordinator, hosts *hostHealth, confirmation *defaultBranchConfirmation, timing *groupTiming) *familyOutcome {
 	leader := leading.repo
 	outcome := &familyOutcome{}
 	var startedAt time.Time
@@ -441,12 +464,14 @@ func fetchFamily(ctx context.Context, leading checkout, g Git, coordinator *Oper
 			outcome.noFetch, outcome.noRemote = true, true
 			return nil
 		}
+		timing.contact(target.host)
 		if hosts.unresponsive(target.host) {
 			outcome.noFetch = true
 			return &unresponsiveHostError{host: target.host}
 		}
 		startedAt = time.Now()
 		err = boundedFetch(ctx, g, leader.Path, target)
+		timing.fetched(startedAt)
 		hosts.observe(target.host, err)
 		return err
 	}
@@ -479,7 +504,9 @@ func fetchFamily(ctx context.Context, leading checkout, g Git, coordinator *Oper
 				return
 			}
 		}
+		querying := timing.now()
 		branch, err := boundedDefaultBranchQuery(ctx, g, leader.Path)
+		timing.queried(querying)
 		hosts.observe(origin.host, err)
 		switch {
 		case err == nil && branch != "":
@@ -498,7 +525,7 @@ func fetchFamily(ctx context.Context, leading checkout, g Git, coordinator *Oper
 // refreshMember re-reads one checkout's status after its family's fetch and
 // applies the shared outcome. If a user operation superseded the fetch, every
 // checkout that was waiting for it is reported Skipped, without a status read.
-func refreshMember(ctx context.Context, local RepoInfo, g Git, outcome *familyOutcome) DiscoveryResult {
+func refreshMember(ctx context.Context, local RepoInfo, g Git, outcome *familyOutcome, timing *scanTiming) DiscoveryResult {
 	result := DiscoveryResult{Path: local.Path, Revision: outcome.revision, CoordinatorKey: local.CoordinatorKey()}
 	if outcome.skipped {
 		result.Skipped = true
@@ -508,7 +535,9 @@ func refreshMember(ctx context.Context, local RepoInfo, g Git, outcome *familyOu
 		return outcome.unchangedResult(local)
 	}
 	result.FetchErr = outcome.fetchErr
+	reading := timing.now()
 	info, err := g.RefreshStatus(ctx, local)
+	timing.reread(reading)
 	if err != nil {
 		info = local
 		result.FetchErr = errors.Join(outcome.fetchErr, err)
@@ -557,7 +586,7 @@ func sendCheckout(ctx context.Context, ch chan<- checkout, c checkout) bool {
 // A recursive walk does not look inside the repositories it finds, so their
 // working trees are never read. Only root is exempt: the caller pointed at it, so
 // its subdirectories are walked even if it is a repository itself.
-func findRepos(ctx context.Context, root string, recursive bool, yield func(string) bool) bool {
+func findRepos(ctx context.Context, root string, recursive bool, timing *scanTiming, yield func(string) bool) bool {
 	if recursive {
 		stopped := false
 		_ = filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
@@ -567,6 +596,7 @@ func findRepos(ctx context.Context, root string, recursive bool, yield func(stri
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
+			timing.visited(d.IsDir())
 			if !d.IsDir() {
 				return nil
 			}
@@ -595,6 +625,7 @@ func findRepos(ctx context.Context, root string, recursive bool, yield func(stri
 		return true
 	}
 	for _, e := range entries {
+		timing.visited(e.IsDir())
 		if !e.IsDir() {
 			continue
 		}

@@ -126,6 +126,7 @@ func runGitRawOnce(ctx context.Context, path string, args ...string) (string, er
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 
+	countProcess(ctx)
 	err := cmd.Run()
 	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
 		err = nil
