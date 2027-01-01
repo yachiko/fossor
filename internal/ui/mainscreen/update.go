@@ -280,7 +280,7 @@ func (m *Model) switchDefaultSelected() tea.Cmd {
 const bulkOpConcurrency = 8
 
 func (m *Model) switchDefaultAll() tea.Cmd {
-	g := m.Git
+	g, ctx := m.Git, m.operationContext()
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
@@ -302,7 +302,6 @@ func (m *Model) switchDefaultAll() tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx := m.operationContext()
 			_, err := g.SwitchBranch(ctx, r.Path, r.DefaultBranch)
 			done := atomic.AddInt64(&counter, 1) == total
 			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "switch", Err: err, Done: done}
@@ -329,7 +328,7 @@ func (m *Model) pullAll() tea.Cmd {
 	}
 	total := int64(len(repos))
 	var counter int64
-	g := m.Git
+	g, ctx, coordinator := m.Git, m.operationContext(), m.Coordinator
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
 	for _, r := range repos {
@@ -337,10 +336,9 @@ func (m *Model) pullAll() tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx := m.operationContext()
 			var err error
-			if m.Coordinator != nil {
-				_, _, err = m.Coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
+			if coordinator != nil {
+				_, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
 					_, err := g.Pull(ctx, r.Path)
 					return err
 				})
@@ -372,7 +370,7 @@ func (m *Model) fetchAll() tea.Cmd {
 	}
 	total := int64(len(repos))
 	var counter int64
-	g := m.Git
+	g, ctx, coordinator := m.Git, m.operationContext(), m.Coordinator
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
 	for _, r := range repos {
@@ -380,10 +378,9 @@ func (m *Model) fetchAll() tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx := m.operationContext()
 			var err error
-			if m.Coordinator != nil {
-				_, _, err = m.Coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
+			if coordinator != nil {
+				_, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
 					return g.Fetch(ctx, r.Path)
 				})
 			} else {

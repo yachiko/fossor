@@ -2,6 +2,7 @@ package mainscreen
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -222,6 +223,11 @@ func (m *Model) UpdateRepo(repo git.RepoInfo) {
 		m.Repos = append(m.Repos, repo)
 	}
 	m.rebuild(sel)
+}
+
+// HasRepo reports whether the list contains a repo with the given path.
+func (m *Model) HasRepo(path string) bool {
+	return slices.ContainsFunc(m.Repos, func(r git.RepoInfo) bool { return r.Path == path })
 }
 
 // AddCachedRepo hydrates a persisted row without treating it as live state.
