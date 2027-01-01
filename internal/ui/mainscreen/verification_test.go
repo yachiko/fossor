@@ -49,23 +49,47 @@ func TestPruneRemovesStaleCachedRows(t *testing.T) {
 	}
 }
 
-func TestBulkOperationsIgnoreUnverifiedRows(t *testing.T) {
-	m := New(nil, "", "")
-	m.AddCachedRepo(git.RepoInfo{Path: "/cached"})
+func TestBulkOperationsSayWhyThereIsNothingToDo(t *testing.T) {
+	cached := func(m *Model) { m.AddCachedRepo(git.RepoInfo{Path: "/cached", Branch: "topic", DefaultBranch: "main"}) }
+	onDefault := func(m *Model) { m.UpdateRepo(git.RepoInfo{Path: "/live", Branch: "main", DefaultBranch: "main"}) }
 	for _, tc := range []struct {
-		cmd  tea.Cmd
-		want string
+		name    string
+		prepare []func(*Model)
+		want    map[string]string // by key; a missing key starts the operation
 	}{
-		{m.pullAll(), "No visible repos ready to pull"},
-		{m.fetchAll(), "No visible repos ready to fetch"},
+		{"nothing visible", nil, map[string]string{
+			"P": "No visible repos to pull", "F": "No visible repos to fetch", "D": "No visible repos to switch",
+		}},
+		{"all hidden by the search", []func(*Model){onDefault, func(m *Model) { press(m, "s", "nothing"); m.searching = false }}, map[string]string{
+			"P": "No visible repos to pull", "F": "No visible repos to fetch", "D": "No visible repos to switch",
+		}},
+		{"nothing read", []func(*Model){cached}, map[string]string{
+			"P": "No visible repos to pull yet: the scan has not read them",
+			"F": "No visible repos to fetch yet: the scan has not read them",
+			"D": "No visible repos to switch yet: the scan has not read them",
+		}},
+		{"all on default", []func(*Model){onDefault}, map[string]string{"D": "All visible repos already on default branch"}},
+		{"partly read, rest on default", []func(*Model){cached, onDefault}, map[string]string{
+			"D": "All visible repos read so far already on default branch",
+		}},
 	} {
-		if tc.cmd == nil {
-			t.Errorf("no command, want status %q", tc.want)
-			continue
-		}
-		if got, want := tc.cmd(), (common.StatusMsg{Text: tc.want, AutoClear: true}); got != want {
-			t.Errorf("message = %#v, want %#v", got, want)
-		}
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(nil, "", "")
+			for _, prepare := range tc.prepare {
+				prepare(&m)
+			}
+			for _, key := range []string{"P", "F", "D"} {
+				cmd := m.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(key)})
+				if cmd == nil {
+					t.Fatalf("%s: no command", key)
+				}
+				got, refused := cmd().(common.StatusMsg)
+				want, ok := tc.want[key]
+				if refused != ok || ok && got != (common.StatusMsg{Text: want, AutoClear: true}) {
+					t.Errorf("%s: message = %#v, want %q", key, got, want)
+				}
+			}
+		})
 	}
 }
 
