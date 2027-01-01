@@ -190,7 +190,7 @@ func TestManageViewStatusFollowsStaleClearRule(t *testing.T) {
 	// A bulk tick reaches only the main screen, so the manage view still shows
 	// the older result and that result's own timer must clear it.
 	clearFetch = mustSchedule(t, a, common.OperationResultMsg{RepoName: "a", Op: "fetch"})
-	a.Update(common.BulkOperationTickMsg{RepoName: "b", Path: "/b", Op: "pull"})
+	a.Update(common.BulkOperationTickMsg{Batch: 1, Total: 2, RepoName: "b", Path: "/b", Op: "pull"})
 	assertStatus(t, a, "fetch a: done")
 	a.Update(clearFetch)
 	assertStatus(t, a, "")

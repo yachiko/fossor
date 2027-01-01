@@ -3,6 +3,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/charmbracelet/bubbles/spinner"
@@ -54,10 +56,17 @@ type App struct {
 	manageSession       uint64
 	discoveryGeneration uint64
 	userUpdateDiscovery map[string]uint64
-	statusSeq           uint64 // sequence number of the latest status message
+	statusSeq           uint64                   // sequence number of the latest status message
+	bulkBatches         map[uint64]*bulkProgress // unfinished bulk operations by batch
 
 	width  int
 	height int
+}
+
+// bulkProgress counts the results of one bulk operation received so far.
+type bulkProgress struct {
+	done   int
+	failed []string // names of the repos whose operation failed
 }
 
 // NewApp creates the root application model.
@@ -92,6 +101,7 @@ func NewApp(g git.Git, rootDir string, recursive, noFetch, noAutoRefresh bool, o
 		appCtx:              appCtx,
 		cancelApp:           cancelApp,
 		userUpdateDiscovery: make(map[string]uint64),
+		bulkBatches:         make(map[uint64]*bulkProgress),
 	}
 	a.mainScreen.SetContext(appCtx)
 	a.mainScreen.SetSpinner(s.View())
@@ -276,32 +286,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, a.scheduleClearStatus()
 
 	case common.BulkOperationTickMsg:
+		refreshCmd := a.bulkRefreshCmd(msg)
+		if summary, complete := a.countBulkTick(msg); complete {
+			a.showMainStatus(summary)
+			return a, tea.Batch(refreshCmd, a.scheduleClearStatus())
+		}
 		status := msg.Op + " " + msg.RepoName
 		if msg.Err != nil {
 			status += " (error)"
 		} else {
 			status += " done"
 		}
-		if msg.Done {
-			status = fmt.Sprintf("Bulk %s complete", msg.Op)
-		}
 		a.showMainStatus(status)
-		g := a.git
-		path := msg.Path
-		done := msg.Done
-		refreshCmd := func() tea.Msg {
-			for _, r := range a.mainScreen.Repos {
-				if r.Path == path {
-					ctx := a.appCtx
-					updated, _ := g.GetRepoInfo(ctx, r.Path)
-					return common.RepoUpdatedMsg{Repo: updated, Source: common.RepoUpdateUserAction}
-				}
-			}
-			return nil
-		}
-		if done {
-			return a, tea.Batch(refreshCmd, a.scheduleClearStatus())
-		}
 		return a, refreshCmd
 
 	case common.StatusMsg:
@@ -452,6 +448,62 @@ func (a *App) saveCacheCmd() tea.Cmd {
 func (a *App) flushCache() {
 	if cmd := a.saveCacheCmd(); cmd != nil {
 		cmd()
+	}
+}
+
+// countBulkTick records one bulk result. When it is the last of its batch to
+// arrive, the batch is released and its summary returned.
+func (a *App) countBulkTick(msg common.BulkOperationTickMsg) (summary string, complete bool) {
+	progress := a.bulkBatches[msg.Batch]
+	if progress == nil {
+		progress = &bulkProgress{}
+		a.bulkBatches[msg.Batch] = progress
+	}
+	progress.done++
+	if msg.Err != nil {
+		progress.failed = append(progress.failed, msg.RepoName)
+	}
+	if progress.done < msg.Total {
+		return "", false
+	}
+	delete(a.bulkBatches, msg.Batch)
+	return progress.summary(msg.Op), true
+}
+
+// maxFailedNames caps the failed repos named in a bulk summary, which has to
+// fit on the single message line of the status bar.
+const maxFailedNames = 3
+
+// summary reports the outcome of a finished bulk operation.
+func (p *bulkProgress) summary(op string) string {
+	text := fmt.Sprintf("Bulk %s complete: %d ok", op, p.done-len(p.failed))
+	if len(p.failed) == 0 {
+		return text
+	}
+	names := slices.Sorted(slices.Values(p.failed))
+	more := ""
+	if extra := len(names) - maxFailedNames; extra > 0 {
+		names = names[:maxFailedNames]
+		more = fmt.Sprintf(", +%d more", extra)
+	}
+	return fmt.Sprintf("%s, %d failed (%s%s)", text, len(p.failed), strings.Join(names, ", "), more)
+}
+
+// bulkRefreshCmd re-reads the repo a bulk operation finished on, or returns nil
+// if the repo has left the list. Commands run on their own goroutines while
+// Update re-sorts the repo list in place, so everything the command needs is
+// resolved here. Like their single-repo counterparts, pull and fetch decide the
+// row's verification state; switch is local and leaves it alone.
+func (a *App) bulkRefreshCmd(msg common.BulkOperationTickMsg) tea.Cmd {
+	if !a.mainScreen.HasRepo(msg.Path) {
+		return nil
+	}
+	g, ctx, path := a.git, a.appCtx, msg.Path
+	remote := msg.Op == "pull" || msg.Op == "fetch"
+	verified, remoteError := remote && msg.Err == nil, remote && msg.Err != nil
+	return func() tea.Msg {
+		updated, _ := g.GetRepoInfo(ctx, path)
+		return common.RepoUpdatedMsg{Repo: updated, Verified: verified, RemoteError: remoteError, Source: common.RepoUpdateUserAction}
 	}
 }
 

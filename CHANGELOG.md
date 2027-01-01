@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Typing a branch name in the Branches tab (`n` / `r`) no longer triggers global shortcuts: `q` and digits are entered into the field, `Esc` cancels the input instead of leaving the manage view, and `Tab` / `Ctrl+R` no longer switch tabs or reload.
 - The status bar always stays two lines tall: it shows only the first line of a multi-line git error and cuts messages and key help that are too long for the terminal with `…`, so long errors no longer push the top of the screen out of view.
 - Status messages keep their full display time: an older message's timer no longer clears a newer one, and scan progress no longer overwrites operation results and errors. Progress reappears once the message expires.
+- Bulk pull, fetch and switch no longer read the repo list from a background goroutine while it is being updated and re-sorted.
+- Bulk pull, fetch and switch report their outcome once, after the last repo has finished, with counts and the names of failed repos, e.g. `Bulk pull complete: 12 ok, 2 failed (api, web)`. Previously the message said only `Bulk pull complete`, even if every repo failed, and a late `pull x done` could replace it.
+- Bulk pull and fetch now update each row's remote state like `p` and `f` do: a failure marks the row as a remote error, and a success marks it as verified.
+- Bulk pull and fetch include rows marked as a remote error, so pressing `P` or `F` again retries them, and show a message when no visible repo is eligible instead of doing nothing.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

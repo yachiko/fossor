@@ -44,7 +44,7 @@ If `--no-fetch` is passed, remote refs are not refreshed before this computation
 
 ## Status Filter
 
-Press `t` on the main screen to cycle through the filter. The filter only includes verified states that have at least one matching repo, plus `All` at the end. Bulk actions (`P`, `F`, `D`) operate on verified rows in the filtered view, not the entire directory.
+Press `t` on the main screen to cycle through the filter. The filter only includes verified states that have at least one matching repo, plus `All` at the end. Bulk actions operate on rows in the filtered view, not the entire directory: `P` and `F` on every row except `stale` ones, `D` only on rows that are neither `stale` nor `remote error`.
 
 ## See Also
 

@@ -4,7 +4,6 @@ import (
 	"context"
 	"os/exec"
 	"strings"
-	"sync/atomic"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -280,7 +279,7 @@ func (m *Model) switchDefaultSelected() tea.Cmd {
 const bulkOpConcurrency = 8
 
 func (m *Model) switchDefaultAll() tea.Cmd {
-	g := m.Git
+	g, ctx := m.Git, m.operationContext()
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
@@ -293,8 +292,8 @@ func (m *Model) switchDefaultAll() tea.Cmd {
 			return common.StatusMsg{Text: "All visible repos already on default branch", AutoClear: true}
 		}
 	}
-	total := int64(len(repos))
-	var counter int64
+	m.bulkBatch++
+	batch, total := m.bulkBatch, len(repos)
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
 	for _, r := range repos {
@@ -302,10 +301,8 @@ func (m *Model) switchDefaultAll() tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx := m.operationContext()
 			_, err := g.SwitchBranch(ctx, r.Path, r.DefaultBranch)
-			done := atomic.AddInt64(&counter, 1) == total
-			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "switch", Err: err, Done: done}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "switch", Err: err}
 		})
 	}
 	return tea.Sequence(
@@ -320,16 +317,18 @@ func (m *Model) pullAll() tea.Cmd {
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
-		if m.IsActionable(r) {
+		if m.Verification(r.Path).RemoteActionable() {
 			repos = append(repos, r)
 		}
 	}
 	if len(repos) == 0 {
-		return nil
+		return func() tea.Msg {
+			return common.StatusMsg{Text: "No visible repos ready to pull", AutoClear: true}
+		}
 	}
-	total := int64(len(repos))
-	var counter int64
-	g := m.Git
+	m.bulkBatch++
+	batch, total := m.bulkBatch, len(repos)
+	g, ctx, coordinator := m.Git, m.operationContext(), m.Coordinator
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
 	for _, r := range repos {
@@ -337,18 +336,16 @@ func (m *Model) pullAll() tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx := m.operationContext()
 			var err error
-			if m.Coordinator != nil {
-				_, _, err = m.Coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
+			if coordinator != nil {
+				_, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
 					_, err := g.Pull(ctx, r.Path)
 					return err
 				})
 			} else {
 				_, err = g.Pull(ctx, r.Path)
 			}
-			done := atomic.AddInt64(&counter, 1) == total
-			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "pull", Err: err, Done: done}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "pull", Err: err}
 		})
 	}
 	return tea.Sequence(
@@ -363,16 +360,18 @@ func (m *Model) fetchAll() tea.Cmd {
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
-		if m.IsActionable(r) {
+		if m.Verification(r.Path).RemoteActionable() {
 			repos = append(repos, r)
 		}
 	}
 	if len(repos) == 0 {
-		return nil
+		return func() tea.Msg {
+			return common.StatusMsg{Text: "No visible repos ready to fetch", AutoClear: true}
+		}
 	}
-	total := int64(len(repos))
-	var counter int64
-	g := m.Git
+	m.bulkBatch++
+	batch, total := m.bulkBatch, len(repos)
+	g, ctx, coordinator := m.Git, m.operationContext(), m.Coordinator
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
 	for _, r := range repos {
@@ -380,17 +379,15 @@ func (m *Model) fetchAll() tea.Cmd {
 		cmds = append(cmds, func() tea.Msg {
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			ctx := m.operationContext()
 			var err error
-			if m.Coordinator != nil {
-				_, _, err = m.Coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
+			if coordinator != nil {
+				_, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
 					return g.Fetch(ctx, r.Path)
 				})
 			} else {
 				err = g.Fetch(ctx, r.Path)
 			}
-			done := atomic.AddInt64(&counter, 1) == total
-			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "fetch", Err: err, Done: done}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "fetch", Err: err}
 		})
 	}
 	return tea.Sequence(

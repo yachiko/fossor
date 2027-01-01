@@ -2,6 +2,7 @@ package mainscreen
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 
@@ -66,6 +67,13 @@ func (s VerificationState) Actionable() bool {
 	return s == Verified || s == Checking
 }
 
+// RemoteActionable reports whether a bulk pull or fetch may include the row.
+// Only rows not read by this scan yet are excluded: a remote error says nothing
+// against the local state, and repeating the operation is how it is resolved.
+func (s VerificationState) RemoteActionable() bool {
+	return s != Unverified
+}
+
 // Model is the main screen model.
 type Model struct {
 	Repos        []git.RepoInfo
@@ -90,6 +98,7 @@ type Model struct {
 	verification map[string]VerificationState
 	collapsed    map[string]bool
 	ctx          context.Context
+	bulkBatch    uint64 // identity of the latest bulk operation
 }
 
 type tableRow struct {
@@ -222,6 +231,11 @@ func (m *Model) UpdateRepo(repo git.RepoInfo) {
 		m.Repos = append(m.Repos, repo)
 	}
 	m.rebuild(sel)
+}
+
+// HasRepo reports whether the list contains a repo with the given path.
+func (m *Model) HasRepo(path string) bool {
+	return slices.ContainsFunc(m.Repos, func(r git.RepoInfo) bool { return r.Path == path })
 }
 
 // AddCachedRepo hydrates a persisted row without treating it as live state.

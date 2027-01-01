@@ -49,13 +49,16 @@ type OperationResultMsg struct {
 	Err      error
 }
 
-// BulkOperationTickMsg is sent as each bulk operation completes.
+// BulkOperationTickMsg is sent once for each repo of a bulk operation. Ticks of
+// one batch may be delivered in any order, so the receiver counts them up to
+// Total to find out when the batch is complete.
 type BulkOperationTickMsg struct {
+	Batch    uint64 // identifies the bulk operation this tick belongs to
+	Total    int    // number of ticks in the batch
 	RepoName string
 	Path     string
 	Op       string
 	Err      error
-	Done     bool // true when this is the last operation in the batch
 }
 
 // StatusClearMsg clears the status message it was scheduled for after a delay.
