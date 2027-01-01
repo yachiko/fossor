@@ -1,5 +1,6 @@
-// Package gittest runs Git for test fixtures. Fixtures must work from anywhere,
-// including a Git hook, whose environment names the developer's repository.
+// Package gittest runs Git for test fixtures and keeps tests out of the
+// developer's home directory. Fixtures must work from anywhere, including a Git
+// hook, whose environment names the developer's repository.
 package gittest
 
 import (
