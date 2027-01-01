@@ -1,16 +1,24 @@
 package git
 
 import (
+	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
 
-func TestDiscoveryCacheReplacesScopeAtomically(t *testing.T) {
+func useTempCache(t testing.TB) {
+	t.Helper()
 	old := CacheDir
 	CacheDir = t.TempDir()
 	t.Cleanup(func() { CacheDir = old })
+}
+
+func TestDiscoveryCacheReplacesScopeAtomically(t *testing.T) {
+	useTempCache(t)
 
 	root := filepath.Join(string(os.PathSeparator), "repos")
 	SaveDiscoveryCache(root, false, NextDiscoveryCacheSeq(), []RepoInfo{{Name: "one", Path: "/repos/one"}})
@@ -22,32 +30,92 @@ func TestDiscoveryCacheReplacesScopeAtomically(t *testing.T) {
 	if got := LoadDiscoveryCache(root, true); got != nil {
 		t.Fatalf("recursive scope returned %#v, want nil", got)
 	}
-	info, err := os.Stat(filepath.Join(CacheDir, "repositories.json"))
+	path := newScanKey(root, false).path(CacheDir)
+	expectMode(t, path, 0600)
+	expectMode(t, filepath.Dir(path), 0700)
+}
+
+func TestDiscoveryCacheReplacesInvalidData(t *testing.T) {
+	useTempCache(t)
+	path := newScanKey("/repos", false).path(CacheDir)
+	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), []RepoInfo{{Path: "/repos/one"}})
+	valid, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm() != 0600 {
-		t.Errorf("cache permissions = %o, want 600", info.Mode().Perm())
+	otherKey := strings.Replace(string(valid), `"/repos"`, `"/other"`, 1)
+	for _, content := range []string{"", "not json", "[]", string(valid[:len(valid)/2]), `{"version":"x"}`, `{"version":2,"repos":[]}`, otherKey} {
+		writeTestFile(t, path, content)
+		if got := LoadDiscoveryCache("/repos", false); got != nil {
+			t.Errorf("rows from %q = %+v, want none", content, got)
+		}
+		SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), []RepoInfo{{Path: "/repos/one"}})
+		expectFile(t, path, string(valid))
 	}
 }
 
-func TestDiscoveryCacheIgnoresInvalidData(t *testing.T) {
-	old := CacheDir
-	CacheDir = t.TempDir()
-	t.Cleanup(func() { CacheDir = old })
+func TestDiscoveryCacheKeepsNewerVersions(t *testing.T) {
+	useTempCache(t)
+	snapshot, single := newScanKey("/repos", false).path(CacheDir), filepath.Join(CacheDir, singleFileName)
+	const newerSnapshot = `{"version":4,"root":"/repos","repos":"unknown"}`
+	const newerSingle = `{"version":3,"entries":{}}`
+	writeTestFile(t, snapshot, newerSnapshot)
+	writeTestFile(t, single, newerSingle)
+	if got := LoadDiscoveryCache("/repos", false); got != nil {
+		t.Errorf("rows = %+v, want none", got)
+	}
+	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), []RepoInfo{{Path: "/repos/one"}})
+	expectFile(t, snapshot, newerSnapshot)
+	expectFile(t, single, newerSingle)
+}
 
-	if err := os.WriteFile(filepath.Join(CacheDir, "repositories.json"), []byte("not json"), 0600); err != nil {
+func TestDiscoveryCacheUnwritableDirectory(t *testing.T) {
+	useTempCache(t)
+	rows := []RepoInfo{{Path: "/repos/one"}}
+	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), rows)
+	scans := filepath.Join(CacheDir, scansDirName)
+	if err := os.Chmod(scans, 0500); err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = os.Chmod(scans, 0700) })
+	if os.WriteFile(filepath.Join(scans, "probe"), nil, 0600) == nil {
+		t.Skip("permissions are not enforced")
+	}
+	SaveDiscoveryCache("/other", false, NextDiscoveryCacheSeq(), rows)
+	if got := LoadDiscoveryCache("/other", false); got != nil {
+		t.Errorf("rows = %+v, want none", got)
+	}
+	if got := LoadDiscoveryCache("/repos", false); len(got) != 1 {
+		t.Errorf("rows = %+v, want the readable snapshot", got)
+	}
+
+	// A file where the directory should be: nothing can be created at all.
+	CacheDir = filepath.Join(t.TempDir(), "file")
+	writeTestFile(t, CacheDir, "data")
+	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), rows)
 	if got := LoadDiscoveryCache("/repos", false); got != nil {
-		t.Fatalf("LoadDiscoveryCache() = %#v, want nil", got)
+		t.Errorf("rows = %+v, want none", got)
+	}
+	expectFile(t, CacheDir, "data")
+}
+
+func TestFailedWriteLeavesNoTemporaryFile(t *testing.T) {
+	dir := t.TempDir()
+	failure := errors.New("disk full")
+	path := filepath.Join(dir, "file")
+	if err := writeFileAtomically(path, time.Time{}, os.Rename, func(io.Writer) error { return failure }); !errors.Is(err, failure) {
+		t.Errorf("error = %v, want %v", err, failure)
+	}
+	if err := writeFileAtomically(path, time.Time{}, func(string, string) error { return failure }, func(io.Writer) error { return nil }); !errors.Is(err, failure) {
+		t.Errorf("error = %v, want %v", err, failure)
+	}
+	if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+		t.Errorf("directory = %v, %v; want it empty", entries, err)
 	}
 }
 
 func TestDiscoveryCachePersistsDefaultBranchCheckTime(t *testing.T) {
-	old := CacheDir
-	CacheDir = t.TempDir()
-	t.Cleanup(func() { CacheDir = old })
+	useTempCache(t)
 
 	checkedAt := time.Date(2026, 9, 1, 12, 0, 0, 0, time.UTC)
 	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), []RepoInfo{{Path: "/repos/one", DefaultBranch: "develop", DefaultBranchCheckedAt: checkedAt}})
@@ -58,9 +126,7 @@ func TestDiscoveryCachePersistsDefaultBranchCheckTime(t *testing.T) {
 }
 
 func TestDiscoveryCacheDropsStaleSnapshot(t *testing.T) {
-	old := CacheDir
-	CacheDir = t.TempDir()
-	t.Cleanup(func() { CacheDir = old })
+	useTempCache(t)
 
 	root := filepath.Join(string(os.PathSeparator), "repos")
 	older, newer := NextDiscoveryCacheSeq(), NextDiscoveryCacheSeq()

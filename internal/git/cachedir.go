@@ -71,6 +71,10 @@ func moveLegacyFiles(legacy, dir string) {
 	if current, err := os.Stat(dir); err == nil && os.SameFile(info, current) {
 		return
 	}
+	if _, err := os.Lstat(filepath.Join(legacy, scansDirName)); err == nil {
+		// Not left behind: Fossor also runs without XDG_CACHE_HOME and uses it.
+		return
+	}
 	for _, name := range []string{singleFileName, debugLogName, debugLogName + ".1"} {
 		from, to := filepath.Join(legacy, name), filepath.Join(dir, name)
 		if info, err := os.Lstat(from); err != nil || !info.Mode().IsRegular() {
@@ -79,7 +83,7 @@ func moveLegacyFiles(legacy, dir string) {
 		if _, err := os.Lstat(to); !errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
-		if name == singleFileName && readCacheHeader(from).Version > cacheVersion {
+		if name == singleFileName && readCacheHeader(from).Version > singleFileVersion {
 			continue
 		}
 		if os.MkdirAll(dir, 0700) != nil {

@@ -104,6 +104,15 @@ func TestLegacyMoveKeepsWhatIsNotItsOwn(t *testing.T) {
 	expectFile(t, filepath.Join(legacy, singleFileName), newer)
 }
 
+func TestLegacyDirectoryInUseIsLeftAlone(t *testing.T) {
+	legacy, dir := setMovedHome(t)
+	writeTestFile(t, filepath.Join(legacy, debugLogName), "log\n")
+	writeTestFile(t, filepath.Join(legacy, scansDirName, "a.json"), "{}")
+	LoadDiscoveryCache("/repos", false)
+	expectFile(t, filepath.Join(legacy, debugLogName), "log\n")
+	expectMissing(t, dir)
+}
+
 func TestLegacyMoveWithLinkedDirectories(t *testing.T) {
 	legacy, dir := setMovedHome(t)
 	writeTestFile(t, filepath.Join(dir, debugLogName), "log\n")

@@ -259,9 +259,7 @@ func TestDiscoverRecentAndExpiredGroupsDoNotDelayEachOther(t *testing.T) {
 }
 
 func TestDiscoverReusesFetchRecordFromSavedCache(t *testing.T) {
-	old := CacheDir
-	CacheDir = t.TempDir()
-	t.Cleanup(func() { CacheDir = old })
+	useTempCache(t)
 	root := t.TempDir()
 	paths := append(makeCheckouts(t, root, "single", 2), makeCheckouts(t, root, "family", 4)...)
 	g := newFamilyTestGit(root)

@@ -187,12 +187,13 @@ func TestQuitFlushesCacheOnlyAfterLocalDone(t *testing.T) {
 	}
 }
 
+// useTempCache returns the directory that the first save creates.
 func useTempCache(t *testing.T) string {
 	t.Helper()
 	old := git.CacheDir
 	git.CacheDir = t.TempDir()
 	t.Cleanup(func() { git.CacheDir = old })
-	return filepath.Join(git.CacheDir, "repositories.json")
+	return filepath.Join(git.CacheDir, "scans")
 }
 
 func newDiscoveringApp() *App {
