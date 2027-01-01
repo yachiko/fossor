@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -284,7 +285,7 @@ func TestDiscoverSkipsDefaultBranchQueryToDeadOrigin(t *testing.T) {
 	for range unresponsiveAfter {
 		hosts.observe("origin.example", context.DeadlineExceeded)
 	}
-	outcome := fetchFamily(context.Background(), RepoInfo{Path: path, Upstream: "fork/main"}, g, nil, hosts, &defaultBranchConfirmation{})
+	outcome := fetchFamily(context.Background(), checkout{repo: RepoInfo{Path: path}, remote: "fork"}, g, nil, hosts, &defaultBranchConfirmation{})
 	if outcome.fetchErr != nil || outcome.fetchedAt.IsZero() || g.remoteDefaultCalls != 0 {
 		t.Errorf("outcome = %+v, queries = %d; want fork fetched and no query", outcome, g.remoteDefaultCalls)
 	}
@@ -312,5 +313,192 @@ func TestDiscoverCancelWithDeadHost(t *testing.T) {
 		if time.Now().After(deadline) {
 			t.Fatalf("goroutines = %d, want at most the %d from before", runtime.NumGoroutine(), before)
 		}
+	}
+}
+
+// configureRemotes makes the fake report remotes with the given names only.
+func configureRemotes(g *familyTestGit, config RemoteConfig) {
+	g.remoteConfig = config
+	g.remoteURL = func(path, remote string) (string, error) {
+		if !slices.Contains(config.Remotes, remote) {
+			return noRemotes(path, remote)
+		}
+		return "https://" + strings.ReplaceAll(remote, "/", "-") + ".example/repo", nil
+	}
+}
+
+// The record names the contacted remote, here the repository's only one, although
+// the status output suggests origin. It must match exactly as long as that holds.
+func TestDiscoverRecordsAndComparesResolvedRemote(t *testing.T) {
+	tests := []struct {
+		name     string
+		config   RemoteConfig
+		upstream string
+		fetched  string
+		changed  RemoteConfig // before the last run
+		refetch  string       // remote fetched by the last run
+	}{
+		{"sole remote", RemoteConfig{Remotes: []string{"solo"}}, "", "solo",
+			RemoteConfig{Remotes: []string{"origin", "solo"}}, "origin"},
+		{"slash in remote name", RemoteConfig{Remotes: []string{"origin", "team/fork"}, BranchRemotes: map[string]string{"main": "team/fork"}}, "team/fork/main", "team/fork",
+			RemoteConfig{Remotes: []string{"origin", "team/fork", "team/b"}, BranchRemotes: map[string]string{"main": "team/b"}}, "team/b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			root := t.TempDir()
+			paths := makeCheckouts(t, root, "family", 4)
+			g := newFamilyTestGit(root)
+			g.upstreams = make(map[string]string)
+			for _, path := range paths {
+				g.upstreams[path] = tt.upstream
+			}
+			configureRemotes(g, tt.config)
+			cached := make(map[string]RepoInfo)
+			run := func(wantFetched []string, wantRecord string) {
+				t.Helper()
+				g.remoteConfigReads = 0
+				terminals := discoverCached(t, root, g, cached)
+				if !slices.Equal(g.fetchedRemotes, wantFetched) {
+					t.Errorf("fetched remotes = %v, want %v", g.fetchedRemotes, wantFetched)
+				}
+				if g.remoteConfigReads != 1 {
+					t.Errorf("config reads = %d, want 1 for the whole family", g.remoteConfigReads)
+				}
+				for _, path := range paths {
+					got, ok := terminals[path]
+					if !ok || got.FetchErr != nil || got.Repo.LastFetchedRemote != wantRecord {
+						t.Errorf("%s: result = %#v (present %v), want a record of %s", path, got, ok, wantRecord)
+					}
+					cached[path] = got.Repo
+				}
+			}
+			run([]string{tt.fetched}, tt.fetched)
+			run([]string{tt.fetched}, tt.fetched) // recent: nothing new
+			configureRemotes(g, tt.changed)
+			run([]string{tt.fetched, tt.refetch}, tt.refetch)
+		})
+	}
+}
+
+// Members of a wrongly guessed family can belong to different remotes, one of
+// which another family is already fetching.
+func TestDispatchRefreshesRegroupsWrongGuess(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), familyTestTimeout)
+	defer cancel()
+	input := make(chan checkout)
+	fetched := make(chan familyFetched)
+	jobs := make(chan refreshJob)
+	go dispatchRefreshes(ctx, input, fetched, jobs, nil)
+	member := func(branch, remote string, guessed bool) checkout {
+		return checkout{repo: RepoInfo{Path: "/" + branch, Branch: branch, CommonGitDir: "/family"}, remote: remote, guessed: guessed}
+	}
+	config := &RemoteConfig{BranchRemotes: map[string]string{"a": "team/a", "b": "team/b", "c": "fork", "late": "team/a"}}
+
+	fork := member("fork", "fork", false)
+	input <- fork
+	if job := <-jobs; job.remote != "fork" || job.outcome != nil {
+		t.Fatalf("job = %#v, want fork fetched", job)
+	}
+	input <- member("a", "team", true)
+	guess := <-jobs
+	if guess.remote != "team" || !guess.guessed {
+		t.Fatalf("job = %#v, want the guess looked up", guess)
+	}
+	input <- member("b", "team", true)
+	input <- member("c", "team", true)
+	fetched <- familyFetched{leader: guess.checkout, outcome: &familyOutcome{noFetch: true, noRemote: true}, config: config}
+	for _, want := range []string{"team/a", "team/b"} {
+		if job := <-jobs; job.remote != want || job.guessed || job.outcome != nil {
+			t.Fatalf("job = %#v, want %s fetched", job, want)
+		}
+	}
+	input <- member("late", "team", true)
+	close(input)
+	outcome := &familyOutcome{}
+	fetched <- familyFetched{leader: fork, outcome: outcome}
+	if job := <-jobs; job.repo.Branch != "c" || job.outcome != outcome {
+		t.Fatalf("job = %#v, want c to share fork's fetch", job)
+	}
+	fetched <- familyFetched{leader: member("a", "team/a", false), outcome: outcome}
+	if job := <-jobs; job.repo.Branch != "late" || job.outcome != outcome {
+		t.Fatalf("job = %#v, want the late checkout to share team/a's fetch", job)
+	}
+	fetched <- familyFetched{leader: member("b", "team/b", false), outcome: outcome}
+	if job, ok := <-jobs; ok {
+		t.Fatalf("unexpected job %#v", job)
+	}
+}
+
+// A leader whose remote is certain does not vouch for members that guessed it.
+func TestDispatchRefreshesRegroupsGuessesBehindCertainLeader(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), familyTestTimeout)
+	defer cancel()
+	input := make(chan checkout)
+	fetched := make(chan familyFetched)
+	jobs := make(chan refreshJob)
+	results := make(chan DiscoveryResult)
+	go dispatchRefreshes(ctx, input, fetched, jobs, results)
+	leader := checkout{repo: RepoInfo{Path: "/a", Branch: "a", CommonGitDir: "/family"}, remote: "origin"}
+	input <- leader
+	<-jobs
+	certain, guess := leader, leader
+	certain.repo.Path = "/b"
+	guess.repo.Path, guess.repo.Branch, guess.guessed = "/c", "c", true
+	input <- certain
+	input <- guess
+	close(input)
+	fetched <- familyFetched{leader: leader, outcome: &familyOutcome{noFetch: true, noRemote: true}, config: &RemoteConfig{BranchRemotes: map[string]string{"c": "fork"}}}
+	if result := <-results; result.Path != "/b" {
+		t.Errorf("result = %#v, want /b completed without a fetch", result)
+	}
+	job := <-jobs
+	if job.repo.Path != "/c" || job.remote != "fork" || job.outcome != nil {
+		t.Fatalf("job = %#v, want /c to fetch fork", job)
+	}
+	fetched <- familyFetched{leader: job.checkout, outcome: &familyOutcome{}}
+	if job, ok := <-jobs; ok {
+		t.Fatalf("unexpected job %#v", job)
+	}
+}
+
+func TestDiscoverCountsTimeoutsOfResolvedRemote(t *testing.T) {
+	shortenRemoteTimeouts(t, testRemoteTimeout)
+	root := t.TempDir()
+	paths := makeCheckouts(t, root, "single", 6)
+	g := newFamilyTestGit(root)
+	configureRemotes(g, RemoteConfig{Remotes: []string{"solo"}})
+	g.fetchFn = func(ctx context.Context, _ string) error { return timeOut(ctx) }
+	terminals := discoverOneAtATime(t, root, g, len(paths))
+	skipped := 0
+	for _, result := range terminals {
+		var unresponsive *unresponsiveHostError
+		if errors.As(result.FetchErr, &unresponsive) && unresponsive.host == "solo.example" {
+			skipped++
+		}
+	}
+	if skipped != len(paths)-2 {
+		t.Errorf("skipped = %d, want all but two", skipped)
+	}
+}
+
+// Only a guess that fails is worth a look at the configuration.
+func TestDiscoverReadsConfigOnlyWhenNeeded(t *testing.T) {
+	root := t.TempDir()
+	g := newFamilyTestGit(root)
+	g.upstreams = make(map[string]string)
+	for _, path := range makeCheckouts(t, root, "single", 3) {
+		g.upstreams[path] = "origin/feature/x"
+	}
+	discoverCached(t, root, g, nil)
+	if g.remoteConfigReads != 0 || len(g.fetched) != 3 {
+		t.Errorf("config reads = %d, fetches = %d; want 0 and 3", g.remoteConfigReads, len(g.fetched))
+	}
+
+	// With an unreadable configuration the guess stands.
+	g = newFamilyTestGit(root)
+	g.remoteConfigErr = errors.New("bad config line 3")
+	discoverCached(t, root, g, nil)
+	if !slices.Equal(g.fetchedRemotes, []string{"origin", "origin", "origin"}) {
+		t.Errorf("fetched remotes = %v, want origin for each", g.fetchedRemotes)
 	}
 }

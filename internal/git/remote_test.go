@@ -126,3 +126,17 @@ func TestHostHealth(t *testing.T) {
 		})
 	}
 }
+
+// A URL in place of a remote name may contain credentials.
+func TestRemoteTargetLabelHidesURL(t *testing.T) {
+	g := &discoveryTestGit{remoteURL: noRemotes}
+	for name, want := range map[string]string{
+		"https://user:secret@example.com/repo": "example.com",
+		"../secret":                            "a local path",
+	} {
+		target, err := lookUpRemote(context.Background(), g, "/repo", name)
+		if err != nil || target.label() != want {
+			t.Errorf("label = %q, err = %v; want %q", target.label(), err, want)
+		}
+	}
+}

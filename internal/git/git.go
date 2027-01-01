@@ -36,9 +36,8 @@ type Git interface {
 	FetchRemote(ctx context.Context, path, remote string) error
 	// RemoteURL returns the URL Git contacts for remote, or ErrNoSuchRemote.
 	RemoteURL(ctx context.Context, path, remote string) (string, error)
-	// UpstreamRemote names the remote configured for branch: "." if it tracks a
-	// local branch, empty if it tracks nothing.
-	UpstreamRemote(ctx context.Context, path, branch string) (string, error)
+	// RemoteConfig reads what decides which remote a bare `git fetch` contacts.
+	RemoteConfig(ctx context.Context, path string) (RemoteConfig, error)
 	Pull(ctx context.Context, path string) (string, error)
 	Push(ctx context.Context, path string) (string, error)
 	RunCommand(ctx context.Context, path string, args ...string) (string, error)
@@ -786,8 +785,16 @@ func (g *ExecGit) RemoteURL(ctx context.Context, path, remote string) (string, e
 	return out, nil
 }
 
-func (g *ExecGit) UpstreamRemote(ctx context.Context, path, branch string) (string, error) {
-	return g.run(ctx, path, "for-each-ref", "--format=%(upstream:remotename)", "refs/heads/"+branch)
+func (g *ExecGit) RemoteConfig(ctx context.Context, path string) (RemoteConfig, error) {
+	out, err := g.runRaw(ctx, path, "config", "--null", "--get-regexp", `^(remote\..*\..*|branch\..*\.remote)$`)
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return RemoteConfig{}, nil // no key matches
+		}
+		return RemoteConfig{}, err
+	}
+	return parseRemoteConfig(out), nil
 }
 
 func (g *ExecGit) Pull(ctx context.Context, path string) (string, error) {

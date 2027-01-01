@@ -77,13 +77,12 @@ func (r RepoInfo) CoordinatorKey() string {
 	return r.Path
 }
 
-// fetchRemote names the remote that background fetches in this checkout contact,
-// derived from Upstream to avoid another Git process:
-//   - The remote is the text before the first "/". If no remote has that name,
-//     resolveRemote asks Git. Remotes whose names contain "/" are still grouped
-//     by their first segment, so two of them may be confused.
-//   - Without an upstream it is origin, even where a bare `git fetch` would fall
-//     back to a repository's only remote: no count in the row depends on it.
+// fetchRemote guesses from Upstream alone which remote a bare `git fetch` in this
+// checkout contacts. RemoteConfig.fetchRemote has the exact rules:
+//   - The remote is the text before the first "/". That is wrong for a remote or
+//     local upstream branch whose own name contains "/".
+//   - Without an upstream it is origin, although the branch may configure another
+//     remote or the repository's only remote may have another name.
 //   - An upstream without "/" is a local branch. Its remote is ".", the repository
 //     itself, so this must not count as having fetched origin.
 func (r RepoInfo) fetchRemote() string {

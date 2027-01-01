@@ -16,7 +16,9 @@ type discoveryTestGit struct {
 	fetched            []string
 	fetchedRemotes     []string                                  // parallel to fetched
 	remoteURL          func(path, remote string) (string, error) // nil: every remote exists, without a host
-	upstreamRemote     string
+	remoteConfig       RemoteConfig                              // of every repository
+	remoteConfigErr    error
+	remoteConfigReads  int
 	fetchErr           map[string]error
 	infoErr            map[string]error
 	infoHook           func(string)
@@ -87,8 +89,11 @@ func (g *discoveryTestGit) RemoteURL(_ context.Context, path, remote string) (st
 	}
 	return g.remoteURL(path, remote)
 }
-func (g *discoveryTestGit) UpstreamRemote(context.Context, string, string) (string, error) {
-	return g.upstreamRemote, nil
+func (g *discoveryTestGit) RemoteConfig(context.Context, string) (RemoteConfig, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.remoteConfigReads++
+	return g.remoteConfig, g.remoteConfigErr
 }
 func (g *discoveryTestGit) FetchRemote(_ context.Context, path, remote string) error {
 	g.mu.Lock()
@@ -376,7 +381,7 @@ func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
 
 // refreshRepo runs a lone checkout's refresh the way a fetch worker does.
 func refreshRepo(ctx context.Context, local RepoInfo, g Git, coordinator *OperationCoordinator) DiscoveryResult {
-	return refreshMember(ctx, local, g, fetchFamily(ctx, local, g, coordinator, newHostHealth(), &defaultBranchConfirmation{}))
+	return refreshMember(ctx, local, g, fetchFamily(ctx, newCheckout(ctx, g, newRemoteConfigs(), local), g, coordinator, newHostHealth(), &defaultBranchConfirmation{}))
 }
 
 func TestRefreshRepoOnlyRereadsStatus(t *testing.T) {
