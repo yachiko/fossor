@@ -10,6 +10,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"github.com/yachiko/fossor/internal/git"
+	"github.com/yachiko/fossor/internal/gitexec"
 	"github.com/yachiko/fossor/internal/ui/common"
 )
 
@@ -157,6 +158,15 @@ func (m *Model) toggleSort(col SortColumn) {
 	m.refilter()
 }
 
+// openCommand returns the process for the user's --open-cmd, or nil if it is blank.
+func openCommand(openCmd, path string) *exec.Cmd {
+	parts := strings.Fields(openCmd)
+	if len(parts) == 0 {
+		return nil
+	}
+	return gitexec.Program(context.Background(), parts[0], append(parts[1:], path)...)
+}
+
 func (m *Model) openSelected() tea.Cmd {
 	if m.OpenCmd == "" {
 		return nil
@@ -165,12 +175,10 @@ func (m *Model) openSelected() tea.Cmd {
 	if !ok {
 		return nil
 	}
-	parts := strings.Fields(m.OpenCmd)
-	if len(parts) == 0 {
+	cmd := openCommand(m.OpenCmd, repo.Path)
+	if cmd == nil {
 		return nil
 	}
-	args := append(parts[1:], repo.Path)
-	cmd := exec.Command(parts[0], args...)
 	return tea.ExecProcess(cmd, func(err error) tea.Msg {
 		return common.OperationResultMsg{RepoName: repo.Name, Op: "open", Err: err}
 	})

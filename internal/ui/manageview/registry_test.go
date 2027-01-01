@@ -3,12 +3,12 @@ package manageview
 import (
 	"bytes"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/yachiko/fossor/internal/git"
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 func TestAllActions(t *testing.T) {
@@ -245,27 +245,34 @@ func TestSelectedPathActionsUseLiteralRenameEndpoints(t *testing.T) {
 	}
 }
 
-func TestStageSelectedRenameWithLiteralPathspecs(t *testing.T) {
-	repo := t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %s: %s: %v", strings.Join(args, " "), out, err)
-		}
-	}
-	runGit("init")
-	runGit("config", "user.email", "test@example.com")
-	runGit("config", "user.name", "Test")
-	oldPath := " old [*].txt"
-	newPath := "new \t🚀?.txt "
+// setupRenamedFile returns a repository in which oldPath was renamed to newPath
+// in the filesystem only. Both names need literal pathspecs.
+func setupRenamedFile(t *testing.T) (repo, oldPath, newPath string) {
+	t.Helper()
+	repo, oldPath, newPath = t.TempDir(), " old [*].txt", "new \t🚀?.txt "
+	gittest.Init(t, repo)
 	if err := os.WriteFile(filepath.Join(repo, oldPath), []byte("content"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	runGit("add", oldPath)
-	runGit("commit", "-m", "initial")
-	runGit("mv", oldPath, newPath)
-	runGit("reset") // Make the filesystem rename unstaged for the selected-stage action.
+	gittest.Run(t, repo, "add", oldPath)
+	gittest.Run(t, repo, "commit", "-m", "add file")
+	gittest.Run(t, repo, "mv", oldPath, newPath)
+	gittest.Run(t, repo, "reset")
+	return repo, oldPath, newPath
+}
+
+func TestFixturesIgnoreInheritedRepository(t *testing.T) {
+	victim := gittest.NewVictim(t)
+	victim.Hijack(t)
+	repo, oldPath, _ := setupRenamedFile(t)
+	if got, err := gittest.Command(repo, "ls-files", "-z").Output(); err != nil || string(got) != oldPath+"\x00" {
+		t.Errorf("fixture's files = %q, %v; want %q", got, err, oldPath)
+	}
+	victim.AssertUntouched(t)
+}
+
+func TestStageSelectedRenameWithLiteralPathspecs(t *testing.T) {
+	repo, oldPath, newPath := setupRenamedFile(t)
 
 	var stage Action
 	for _, action := range AllActions() {
@@ -281,7 +288,7 @@ func TestStageSelectedRenameWithLiteralPathspecs(t *testing.T) {
 	if out, err := stage.BuildSelectedCmd(git.RepoInfo{Path: repo}, change).CombinedOutput(); err != nil {
 		t.Fatalf("stage selected rename: %s: %v", out, err)
 	}
-	cmd := exec.Command("git", "-C", repo, "diff", "--cached", "--name-status", "-z")
+	cmd := gittest.Command(repo, "diff", "--cached", "--name-status", "-z")
 	out, err := cmd.Output()
 	if err != nil || !bytes.Contains(out, []byte(oldPath)) || !bytes.Contains(out, []byte(newPath)) {
 		t.Fatalf("staged rename = %q, err=%v", out, err)
@@ -289,26 +296,7 @@ func TestStageSelectedRenameWithLiteralPathspecs(t *testing.T) {
 }
 
 func TestRestoreUnstagedRenameUsesLiteralEndpoints(t *testing.T) {
-	repo := t.TempDir()
-	runGit := func(args ...string) {
-		t.Helper()
-		cmd := exec.Command("git", append([]string{"-C", repo}, args...)...)
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %s: %s: %v", strings.Join(args, " "), out, err)
-		}
-	}
-	runGit("init")
-	runGit("config", "user.email", "test@example.com")
-	runGit("config", "user.name", "Test")
-	oldPath := " old [*].txt"
-	newPath := "new \t🚀?.txt "
-	if err := os.WriteFile(filepath.Join(repo, oldPath), []byte("content"), 0644); err != nil {
-		t.Fatal(err)
-	}
-	runGit("add", oldPath)
-	runGit("commit", "-m", "initial")
-	runGit("mv", oldPath, newPath)
-	runGit("reset")
+	repo, oldPath, newPath := setupRenamedFile(t)
 
 	change := git.ChangeInfo{SourcePath: oldPath, DestinationPath: newPath}
 	for _, cmd := range restoreChangeCmds(repo, change) {
@@ -322,7 +310,7 @@ func TestRestoreUnstagedRenameUsesLiteralEndpoints(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(repo, newPath)); !os.IsNotExist(err) {
 		t.Fatalf("rename destination still exists: %v", err)
 	}
-	if out, err := exec.Command("git", "-C", repo, "status", "--porcelain").Output(); err != nil || len(out) != 0 {
+	if out, err := gittest.Command(repo, "status", "--porcelain").Output(); err != nil || len(out) != 0 {
 		t.Fatalf("repo not restored: %q, err=%v", out, err)
 	}
 }

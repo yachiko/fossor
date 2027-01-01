@@ -29,6 +29,16 @@ FOSSOR_DEBUG=1 fossor ~/code
 
 Recoveries are appended to `~/.cache/fossor/debug.log` with the repo path, lock file, and age at removal. Inspect that file to see what happened.
 
+## `fossor: ignoring GIT_DIR … from the environment`
+
+Fossor was started with variables that tie Git to one repository. Git sets them for hooks, `git rebase --exec` and `!` aliases, and some dotfiles setups export them in the shell. Fossor removes them from the Git commands it runs and from the program started by `--open-cmd`, because every row would otherwise show, and every action change, that one repository.
+
+The message is informational. To avoid it, unset the named variables before starting Fossor:
+
+```bash
+env -u GIT_DIR -u GIT_WORK_TREE fossor ~/code
+```
+
 ## A Repo Inside Another Repo Is Not Listed With `-r`
 
 A recursive scan does not look inside the repositories it finds, so clones and linked worktrees located inside another repository are not listed. Run Fossor on the outer repository directly; the directory you pass is always scanned, even if it is a repository:

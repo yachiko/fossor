@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Git hooks and `rebase --exec` name another repository here; -C would not override it.
+unset $(git rev-parse --local-env-vars)
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 REPOS="$SCRIPT_DIR/repos"
 REMOTES="$SCRIPT_DIR/remotes"

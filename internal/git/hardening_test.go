@@ -5,12 +5,13 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 // markerScript returns a script that only creates the returned marker file.
@@ -30,9 +31,7 @@ func markerScript(t *testing.T) (script, marker string) {
 
 func setRepoConfig(t *testing.T, dir, key, value string) {
 	t.Helper()
-	if out, err := exec.Command("git", "-C", dir, "config", key, value).CombinedOutput(); err != nil {
-		t.Fatalf("git config %s: %s: %v", key, out, err)
-	}
+	gittest.Run(t, dir, "config", key, value)
 }
 
 func markerExists(t *testing.T, marker string) bool {
@@ -49,7 +48,7 @@ func markerExists(t *testing.T, marker string) bool {
 func requireUnhardenedRuns(t *testing.T, dir, marker string, args ...string) {
 	t.Helper()
 	// The script fails on purpose, so Git's own exit status does not matter.
-	out, _ := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, _ := gittest.Command(dir, args...).CombinedOutput()
 	if !markerExists(t, marker) {
 		t.Skipf("installed git does not run the configured command for %v: %s", args, out)
 	}
@@ -130,5 +129,47 @@ func TestRemoteCallsRefuseExtTransport(t *testing.T) {
 		if markerExists(t, marker) {
 			t.Fatalf("%s ran the command in the repository's ext remote URL", name)
 		}
+	}
+}
+
+// Git applies inherited -c options before those on the command line, so the
+// hardening wins although these variables are passed on.
+func TestHardeningOverridesInheritedConfig(t *testing.T) {
+	script, marker := markerScript(t)
+	dir := setupTestRepo(t)
+	setRepoConfig(t, dir, "remote.origin.url", "ext::"+script)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "")
+	if err := os.Unsetenv("GIT_ALLOW_PROTOCOL"); err != nil {
+		t.Fatal(err)
+	}
+	for name, env := range map[string]map[string]string{
+		"GIT_CONFIG_COUNT": {
+			"GIT_CONFIG_COUNT": "2",
+			"GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": script,
+			"GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "always",
+		},
+		"GIT_CONFIG_PARAMETERS": {
+			"GIT_CONFIG_PARAMETERS": "'core.fsmonitor=" + script + "' 'protocol.ext.allow=always'",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range env {
+				t.Setenv(key, value)
+			}
+			for _, args := range [][]string{{"status"}, {"ls-remote", "origin"}} {
+				// Command has no hardening: it proves that the variables take effect.
+				out, _ := Command(dir, args...).CombinedOutput()
+				if !markerExists(t, marker) {
+					t.Fatalf("git %v did not run the inherited command: %s", args, out)
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+				_, _ = NewExecGit().RunCommand(context.Background(), dir, args...)
+				if markerExists(t, marker) {
+					t.Errorf("background git %v ran the inherited command", args)
+				}
+			}
+		})
 	}
 }

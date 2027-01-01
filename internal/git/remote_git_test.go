@@ -6,22 +6,14 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 	"time"
-)
 
-func runGitCmd(t *testing.T, dir string, args ...string) string {
-	t.Helper()
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
-	if err != nil {
-		t.Fatalf("git %v: %s: %v", args, out, err)
-	}
-	return strings.TrimSpace(string(out))
-}
+	"github.com/yachiko/fossor/internal/gittest"
+)
 
 // setupTwoRemotes returns a clone with remotes origin and the given second one.
 // Its branch "topic" tracks the second remote, and both remotes have since gained
@@ -29,22 +21,22 @@ func runGitCmd(t *testing.T, dir string, args ...string) string {
 func setupTwoRemotes(t *testing.T, second string) string {
 	t.Helper()
 	repo := setupTestRepo(t)
-	runGitCmd(t, repo, "switch", "-c", "topic")
+	gittest.Run(t, repo, "switch", "-c", "topic")
 	for _, name := range []string{"origin", second} {
 		bare := filepath.Join(t.TempDir(), "remote.git")
-		runGitCmd(t, repo, "init", "--bare", bare)
-		runGitCmd(t, repo, "remote", "add", name, bare)
-		runGitCmd(t, repo, "push", name, "topic")
-		newer := runGitCmd(t, bare, "-c", "user.name=Test", "-c", "user.email=test@test.com", "commit-tree", "-p", "topic", "-m", "newer", "topic^{tree}")
-		runGitCmd(t, bare, "update-ref", "refs/heads/topic", newer)
+		gittest.Run(t, repo, "init", "--bare", bare)
+		gittest.Run(t, repo, "remote", "add", name, bare)
+		gittest.Run(t, repo, "push", name, "topic")
+		newer := gittest.Run(t, bare, "-c", "user.name=Test", "-c", "user.email=test@test.com", "commit-tree", "-p", "topic", "-m", "newer", "topic^{tree}")
+		gittest.Run(t, bare, "update-ref", "refs/heads/topic", newer)
 	}
-	runGitCmd(t, repo, "branch", "--set-upstream-to", second+"/topic")
+	gittest.Run(t, repo, "branch", "--set-upstream-to", second+"/topic")
 	return repo
 }
 
 func trackingRef(t *testing.T, repo, remote string) string {
 	t.Helper()
-	return runGitCmd(t, repo, "rev-parse", "refs/remotes/"+remote+"/topic")
+	return gittest.Run(t, repo, "rev-parse", "refs/remotes/"+remote+"/topic")
 }
 
 func TestBackgroundFetchUpdatesOnlyTheTrackedRemote(t *testing.T) {
@@ -54,7 +46,7 @@ func TestBackgroundFetchUpdatesOnlyTheTrackedRemote(t *testing.T) {
 			ctx := context.Background()
 			g := NewExecGit()
 			repo := setupTwoRemotes(t, second)
-			head := runGitCmd(t, repo, "rev-parse", "HEAD")
+			head := gittest.Run(t, repo, "rev-parse", "HEAD")
 			info, err := g.GetRepoInfo(ctx, repo)
 			if err != nil || info.Upstream != second+"/topic" {
 				t.Fatalf("info = %#v, err = %v; want upstream %s/topic", info, err, second)
@@ -90,8 +82,8 @@ func TestBackgroundFetchOfLocalUpstream(t *testing.T) {
 			g := NewExecGit()
 			repo := setupTwoRemotes(t, "fork")
 			origin := trackingRef(t, repo, "origin")
-			runGitCmd(t, repo, "branch", upstream)
-			runGitCmd(t, repo, "branch", "--set-upstream-to", upstream)
+			gittest.Run(t, repo, "branch", upstream)
+			gittest.Run(t, repo, "branch", "--set-upstream-to", upstream)
 			info, err := g.GetRepoInfo(ctx, repo)
 			if err != nil {
 				t.Fatal(err)
@@ -113,9 +105,9 @@ func TestRemoteURL(t *testing.T) {
 	if _, err := g.RemoteURL(ctx, repo, "origin"); err == nil || !strings.Contains(err.Error(), ErrNoSuchRemote.Error()) {
 		t.Errorf("err = %v, want ErrNoSuchRemote", err)
 	}
-	runGitCmd(t, repo, "config", "url.ssh://git@real.example/.insteadOf", "https://alias.example/")
-	runGitCmd(t, repo, "config", "url.ssh://git@push.example/.pushInsteadOf", "https://alias.example/")
-	runGitCmd(t, repo, "remote", "add", "origin", "https://alias.example/repo.git")
+	gittest.Run(t, repo, "config", "url.ssh://git@real.example/.insteadOf", "https://alias.example/")
+	gittest.Run(t, repo, "config", "url.ssh://git@push.example/.pushInsteadOf", "https://alias.example/")
+	gittest.Run(t, repo, "remote", "add", "origin", "https://alias.example/repo.git")
 	if url, err := g.RemoteURL(ctx, repo, "origin"); err != nil || url != "ssh://git@real.example/repo.git" {
 		t.Errorf("url = %q, err = %v; want the URL that fetch contacts", url, err)
 	}
@@ -168,7 +160,7 @@ func TestBackgroundCallsAbandonSilentServer(t *testing.T) {
 			g := NewExecGit()
 			addr, closed := silentServer(t)
 			repo := setupTestRepo(t)
-			runGitCmd(t, repo, "remote", "add", "origin", scheme+"://"+addr+"/repo")
+			gittest.Run(t, repo, "remote", "add", "origin", scheme+"://"+addr+"/repo")
 
 			err := BackgroundFetch(ctx, g, RepoInfo{Path: repo})
 			if err == nil || err.Error() != "fetch from origin timed out after 1s" {
@@ -193,7 +185,7 @@ func TestBackgroundCallsAbandonStalledHTTP(t *testing.T) {
 	g := NewExecGit()
 	addr, closed := silentServer(t)
 	repo := setupTestRepo(t)
-	runGitCmd(t, repo, "remote", "add", "origin", "http://"+addr+"/repo")
+	gittest.Run(t, repo, "remote", "add", "origin", "http://"+addr+"/repo")
 
 	_, queryErr := g.GetRemoteDefaultBranch(ctx, repo)
 	for name, err := range map[string]error{"fetch": g.FetchRemote(ctx, repo, "origin"), "query": queryErr} {
@@ -207,7 +199,7 @@ func TestBackgroundCallsAbandonStalledHTTP(t *testing.T) {
 // fetchTrace describes what fetches in repo contacted and updated.
 func fetchTrace(t *testing.T, repo string) string {
 	t.Helper()
-	refs := strings.Fields(runGitCmd(t, repo, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/*/main", "refs/remotes/*/*/main"))
+	refs := strings.Fields(gittest.Run(t, repo, "for-each-ref", "--format=%(refname:lstrip=2)", "refs/remotes/*/main", "refs/remotes/*/*/main"))
 	data, err := os.ReadFile(filepath.Join(repo, ".git", "FETCH_HEAD"))
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
@@ -229,8 +221,8 @@ func TestBackgroundFetchMatchesBareFetch(t *testing.T) {
 		dir := filepath.Join(servers, strings.ReplaceAll(name, "/", "-"))
 		if _, err := os.Stat(dir); err != nil {
 			seed := setupTestRepo(t)
-			runGitCmd(t, seed, "branch", "-M", "main")
-			runGitCmd(t, seed, "clone", "--bare", seed, dir)
+			gittest.Run(t, seed, "branch", "-M", "main")
+			gittest.Run(t, seed, "clone", "--bare", seed, dir)
 		}
 		return dir
 	}
@@ -244,8 +236,8 @@ func TestBackgroundFetchMatchesBareFetch(t *testing.T) {
 	}
 	localUpstream := func(branch string) func(*testing.T, string) {
 		return func(t *testing.T, repo string) {
-			runGitCmd(t, repo, "branch", branch)
-			runGitCmd(t, repo, "branch", "--set-upstream-to", branch)
+			gittest.Run(t, repo, "branch", branch)
+			gittest.Run(t, repo, "branch", "--set-upstream-to", branch)
 		}
 	}
 	config := func(pairs ...string) func(*testing.T, string) {
@@ -294,7 +286,7 @@ func TestBackgroundFetchMatchesBareFetch(t *testing.T) {
 			if r.setup != nil {
 				r.setup(t, repo)
 			}
-			runGitCmd(t, repo, "switch", "--detach")
+			gittest.Run(t, repo, "switch", "--detach")
 		}
 		r.name = "no upstream, " + r.name
 		rows = append(rows, r, detached)
@@ -305,10 +297,10 @@ func TestBackgroundFetchMatchesBareFetch(t *testing.T) {
 	for _, r := range rows {
 		t.Run(r.name, func(t *testing.T) {
 			build := func(t *testing.T, repo string) {
-				runGitCmd(t, filepath.Dir(repo), "clone", "--origin", "seed", server(t, "seed"), repo)
-				runGitCmd(t, repo, "remote", "remove", "seed")
+				gittest.Run(t, filepath.Dir(repo), "clone", "--origin", "seed", server(t, "seed"), repo)
+				gittest.Run(t, repo, "remote", "remove", "seed")
 				for _, name := range r.remotes {
-					runGitCmd(t, repo, "remote", "add", name, server(t, name))
+					gittest.Run(t, repo, "remote", "add", name, server(t, name))
 				}
 				if r.setup != nil {
 					r.setup(t, repo)
@@ -316,7 +308,7 @@ func TestBackgroundFetchMatchesBareFetch(t *testing.T) {
 			}
 			bare := filepath.Join(t.TempDir(), "repo")
 			build(t, bare)
-			_ = exec.Command("git", "-C", bare, "fetch", "--prune").Run() // fails for some rows
+			_ = gittest.Command(bare, "fetch", "--prune").Run() // fails for some rows
 			if got := fetchTrace(t, bare); got != r.want {
 				t.Skipf("installed git differs: a bare fetch %s, want %s", got, r.want)
 			}

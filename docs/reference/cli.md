@@ -45,7 +45,7 @@ No flag changes these rules. To list repositories inside another repository, see
 | Variable             | Effect                                                                                                              |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `FOSSOR_OPEN_CMD`    | Fallback for `--open-cmd` when the flag is unset. See [open-in-editor how-to](../how-to/open-in-editor.md).         |
-| `FOSSOR_DEBUG`       | When set to any non-empty value, enables the stale-lock debug log at `~/.cache/fossor/debug.log`.                   |
+| `FOSSOR_DEBUG`       | When set to `1`, enables the debug log at `~/.cache/fossor/debug.log`. Other values have no effect.                  |
 | `EDITOR`             | Used by `C` (commit via editor) and `B` (interactive rebase) when Fossor suspends the TUI and hands off to `git`.   |
 | `PATH`               | Must contain the `git` binary.                                                                                       |
 
