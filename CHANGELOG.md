@@ -35,6 +35,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Messages that the manage view shows about itself, such as `commit: empty message` or a failed refresh, disappear after 3 seconds like all others. They stayed until something replaced them. The timer of an older message no longer removes one of the manage view before its time, and the notice that lock files were found stays until they are reviewed or an action ends.
 - Errors of several lines in the manage view no longer show `?` in place of line breaks. The file, stash, commit and branch lists and the diffs show up to 4 lines; the status line shows the one that explains the error best, cut to the width of the terminal, and the rest appears where the result of an action does.
 - Lists that were still loading when the manage view closed no longer count as failed, as was already the case for diffs.
+- While a branch to merge or a commit to cherry-pick is being typed, the help line shows the keys of the input (`enter`, `esc`), and pasting several lines enters only the first instead of joining them. Pasting text with Windows line breaks into the inline commit editor no longer doubles them.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

@@ -557,9 +557,7 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 
 // updateBranchInput handles everything while a branch name is being typed.
 func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
-	if text, ok := pastedText(msg); ok {
-		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(firstLine(text)), Paste: true}
-	}
+	msg = singleLinePaste(msg)
 	kmsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		var cmd tea.Cmd
@@ -602,6 +600,19 @@ func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
 	var c tea.Cmd
 	m.branchInput, c = m.branchInput.Update(msg)
 	return c
+}
+
+func pasteMsg(text string) tea.Msg {
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text), Paste: true}
+}
+
+// singleLinePaste reduces a paste to its first line, for inputs that have only
+// one. Other messages are returned as they are.
+func singleLinePaste(msg tea.Msg) tea.Msg {
+	if text, ok := pastedText(msg); ok {
+		return pasteMsg(firstLine(text))
+	}
+	return msg
 }
 
 // pastedText returns the text of a paste. One made by the terminal is a single
@@ -712,6 +723,10 @@ func (m *Model) moveStashCursor(delta int) tea.Cmd {
 }
 
 func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
+	if text, ok := pastedText(msg); ok {
+		// The editor would make two line breaks of CRLF.
+		msg = pasteMsg(strings.ReplaceAll(text, "\r\n", "\n"))
+	}
 	kmsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		var cmd tea.Cmd
@@ -755,7 +770,10 @@ func (m *Model) openActionInput(idx int) tea.Cmd {
 	return m.textInput.Cursor.BlinkCmd()
 }
 
+// updateInput handles everything while the input of an action is open: a branch
+// or a commit, so a single line.
 func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
+	msg = singleLinePaste(msg)
 	kmsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		var cmd tea.Cmd

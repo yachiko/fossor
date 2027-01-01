@@ -66,6 +66,8 @@ func (m *Model) helpPairs() []string {
 	switch {
 	case m.branchInputMode:
 		return []string{"enter", m.branchInputAction, "esc", "cancel"}
+	case m.mode == modeInput:
+		return []string{"enter", m.actions[m.pendingIdx].Name, "esc", "cancel"}
 	case m.mode == modeCommit:
 		return []string{"ctrl+d", "commit", "pgup/dn", "scroll diff", "esc", "cancel"}
 	}

@@ -94,7 +94,19 @@ Opened by `n` and `r`. All other keys go into the field, including `q`, `Tab` an
 | `Esc`    | Cancel                                                                    |
 | `Ctrl+V` | Paste from the clipboard (only the first line, as for any paste)          |
 
+## Action Input
+
+Opened by `m` (merge) and `k` (cherry-pick) in the Status tab. All other keys go into the field.
+
+| Key      | Action                                                                    |
+| -------- | ------------------------------------------------------------------------- |
+| `Enter`  | Run the action with the text                                              |
+| `Esc`    | Cancel                                                                    |
+| `Ctrl+V` | Paste from the clipboard (only the first line, as for any paste)          |
+
 ## Inline Commit Editor
+
+Pasted text keeps its line breaks.
 
 | Key      | Action                                |
 | -------- | ------------------------------------- |
