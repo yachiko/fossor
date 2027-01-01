@@ -19,7 +19,7 @@ import (
 // timingLine holds the fields of one record by key.
 type timingLine map[string]string
 
-func (l timingLine) number(t *testing.T, key string) float64 {
+func (l timingLine) number(t testing.TB, key string) float64 {
 	t.Helper()
 	n, err := strconv.ParseFloat(l[key], 64)
 	if err != nil || n < 0 {
@@ -51,7 +51,7 @@ func (log timingLog) at(t *testing.T, event, path string) timingLine {
 	return nil
 }
 
-func parseTimingLine(t *testing.T, line string) timingLine {
+func parseTimingLine(t testing.TB, line string) timingLine {
 	t.Helper()
 	stamp, rest, _ := strings.Cut(line, " ")
 	if _, err := time.Parse(time.RFC3339, stamp); err != nil {

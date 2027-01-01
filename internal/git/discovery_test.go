@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"sync"
 	"testing"
@@ -511,4 +512,32 @@ func (g *discoveryTestGit) SwitchBranch(context.Context, string, string) (string
 }
 func (g *discoveryTestGit) RunShellCommand(context.Context, string, string, ...string) (string, error) {
 	return "", nil
+}
+
+// A UI that quits stops reading, which leaves the channel full and every worker
+// blocked on it. Cancellation must still end them all.
+func TestDiscoverCancelWithFullChannel(t *testing.T) {
+	root := t.TempDir()
+	makeCheckouts(t, root, "repo", discoveryBuffer+2*(localStatusWorkers+fetchWorkers))
+	for _, fetch := range []bool{false, true} {
+		before := runtime.NumGoroutine()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		ch := Discover(ctx, DiscoveryOptions{
+			RootDir: root, Git: newFamilyTestGit(root), Fetch: fetch, Coordinator: NewOperationCoordinator(),
+		})
+		wait := func(what string, done func() bool) {
+			t.Helper()
+			for deadline := time.Now().Add(familyTestTimeout); !done(); time.Sleep(time.Millisecond) {
+				if time.Now().After(deadline) {
+					t.Fatalf("fetch=%v: %s: %d results queued, %d goroutines, %d before", fetch, what, len(ch), runtime.NumGoroutine(), before)
+				}
+			}
+		}
+		wait("the channel did not fill", func() bool { return len(ch) == cap(ch) })
+		cancel()
+		wait("goroutines did not end", func() bool { return runtime.NumGoroutine() <= before })
+		for range ch { // closed, so this ends
+		}
+	}
 }

@@ -18,6 +18,12 @@ const (
 	// recentFetchWindow is how long a successful discovery fetch stands in for a
 	// new one, so that restarting Fossor does not repeat all network work.
 	recentFetchWindow = 5 * time.Minute
+	// discoveryBuffer is how many results can wait for the consumer, so that status
+	// workers keep reading while the UI draws a slow frame. 256 is also the most that
+	// a batching UI takes at once, and 1024 gained nothing beyond it there; see
+	// BenchmarkDiscoverBuffer. A result takes about 300 bytes plus its strings, so
+	// the buffer costs 76 KiB.
+	discoveryBuffer = 256
 )
 
 // DiscoveryResult carries a discovered repo or indicates completion.
@@ -46,7 +52,11 @@ type DiscoveryOptions struct {
 // LocalDone marks the complete local snapshot; the channel closes only after all
 // queued refreshes have produced a terminal result.
 func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult {
-	ch := make(chan DiscoveryResult, 32)
+	return discover(ctx, opts, discoveryBuffer)
+}
+
+func discover(ctx context.Context, opts DiscoveryOptions, buffer int) <-chan DiscoveryResult {
+	ch := make(chan DiscoveryResult, buffer)
 
 	go func() {
 		defer close(ch)
