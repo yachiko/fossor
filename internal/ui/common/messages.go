@@ -1,6 +1,10 @@
 package common
 
-import "github.com/yachiko/fossor/internal/git"
+import (
+	"time"
+
+	"github.com/yachiko/fossor/internal/git"
+)
 
 // RepoUpdateSource identifies the operation that produced repository metadata.
 type RepoUpdateSource int
@@ -21,6 +25,8 @@ type RepoDiscoveredMsg struct {
 	Revision            uint64
 	DiscoveryGeneration uint64
 	Local               bool
+	FollowUp            bool      // completes an earlier remote result that a user action overtook; Ch is nil
+	ReadAt              time.Time // when a follow-up started reading the status
 	Ch                  <-chan git.DiscoveryResult
 }
 
@@ -37,7 +43,8 @@ type RepoUpdatedMsg struct {
 	Repo        git.RepoInfo
 	Verified    bool
 	RemoteError bool
-	Revision    uint64
+	Revision    uint64    // coordinator revision of the remote operation; zero if unknown
+	ReadAt      time.Time // when reading the status started; zero if unknown
 	Source      RepoUpdateSource
 }
 
@@ -59,6 +66,7 @@ type BulkOperationTickMsg struct {
 	Path     string
 	Op       string
 	Err      error
+	Revision uint64 // coordinator revision of a pull or fetch
 }
 
 // StatusClearMsg clears the status message it was scheduled for after a delay.

@@ -21,6 +21,14 @@ The `Status` column on the main screen summarizes each repo into one of the stat
 
 While a repository's discovery fetch is still running, its whole row is dimmed while still showing its live status and status colour: local state (branch, changes, non-default) is current, and only Ahead / Behind may change once the fetch lands. Such rows are counted, filterable and fully actionable, including in the manage view and bulk operations; pull, fetch and push perform their own network round-trip and take priority over the pending discovery fetch.
 
+Acting on a repository during the scan does not leave its row dimmed:
+
+- If your pull, fetch or push displaced the discovery fetch of a repository or its sibling worktrees, each displaced fetch runs once your operation is over. It is dropped for a row that your own pull or fetch has already updated.
+- If the discovery fetch ran but you changed the checkout in the meantime, the row keeps the newer local state, takes over the confirmed default branch, and is read again so that Ahead / Behind match the fetched refs.
+- When both your pull or fetch and a discovery fetch ran, the later one decides whether the row is a `remote error`.
+
+The scan counts as complete only when no row is waiting for such a follow-up.
+
 ## Precedence
 
 When multiple conditions apply, the higher-precedence state wins. From most → least urgent:
