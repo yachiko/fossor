@@ -69,7 +69,7 @@ func AllActions() []Action {
 			Key:         "m",
 			Name:        "merge",
 			Category:    CatBranch,
-			Run:         terminal("may open an editor and sign a commit"),
+			Run:         terminalKeepingErrors("may open an editor and sign a commit"),
 			NeedsInput:  true,
 			InputPrompt: "Branch to merge (empty = tracking):",
 			Enabled:     func(r git.RepoInfo) bool { return r.Branch != r.DefaultBranch },
@@ -84,7 +84,7 @@ func AllActions() []Action {
 			Key:      "b",
 			Name:     "rebase",
 			Category: CatBranch,
-			Run:      terminal("creates commits, which may be signed"),
+			Run:      terminalKeepingErrors("creates commits, which may be signed"),
 			Enabled:  func(r git.RepoInfo) bool { return r.Branch != r.DefaultBranch },
 			BuildCmd: func(r git.RepoInfo, _ string) *exec.Cmd {
 				// `--` separator: prevents r.DefaultBranch from being
@@ -98,7 +98,7 @@ func AllActions() []Action {
 			Key:      "B",
 			Name:     "rebase -i",
 			Category: CatBranch,
-			Run:      terminal("opens an editor"),
+			Run:      terminal("opens an editor, which shares stderr with Git"),
 			Enabled:  func(r git.RepoInfo) bool { return r.Branch != r.DefaultBranch },
 			BuildCmd: func(r git.RepoInfo, _ string) *exec.Cmd {
 				return gitRefCmd(r.Path, []string{"rebase", "-i"}, r.DefaultBranch)
@@ -187,7 +187,7 @@ func AllActions() []Action {
 			Key:      "C",
 			Name:     "commit (editor)",
 			Category: CatChanges,
-			Run:      terminal("opens an editor"),
+			Run:      terminal("opens an editor, which shares stderr with Git"),
 			Enabled:  func(r git.RepoInfo) bool { return r.Changes > 0 },
 			BuildCmd: func(r git.RepoInfo, _ string) *exec.Cmd {
 				return gitCmd(r.Path, "commit")
@@ -229,7 +229,7 @@ func AllActions() []Action {
 			Key:         "k",
 			Name:        "cherry-pick",
 			Category:    CatHistory,
-			Run:         terminal("creates a commit, which may be signed"),
+			Run:         terminalKeepingErrors("creates a commit, which may be signed"),
 			NeedsInput:  true,
 			InputPrompt: "Commit hash:",
 			Enabled:     always,

@@ -30,8 +30,8 @@ var registryRuns = map[string]struct {
 	"u": {runsInTerminal, gitCall("push")},
 	"f": {runsInTerminal, gitCall("fetch", "--prune")},
 	"d": {runsCaptured, gitCall("switch", "--", "main")},
-	"m": {runsInTerminal, gitCall("merge", "--", "typed")},
-	"b": {runsInTerminal, gitCall("rebase", "--", "main")},
+	"m": {runsInTerminalKeepingErrors, gitCall("merge", "--", "typed")},
+	"b": {runsInTerminalKeepingErrors, gitCall("rebase", "--", "main")},
 	"B": {runsInTerminal, gitCall("rebase", "-i", "--", "main")},
 	"U": {runsInTerminal, gitCall("submodule", "update", "--init", "--recursive")},
 	"s": {runsCaptured, gitCall("stash")},
@@ -44,7 +44,7 @@ var registryRuns = map[string]struct {
 	"z": {runsCaptured, gitCall("reset", "--soft", "HEAD~1")},
 	"Z": {runsCaptured, gitCall("reset", "--hard", "HEAD~1")},
 	"L": {runsInternally, nil},
-	"k": {runsInTerminal, gitCall("cherry-pick", "--", "typed")},
+	"k": {runsInTerminalKeepingErrors, gitCall("cherry-pick", "--", "typed")},
 }
 
 // assertRuns runs cmd and checks that it reached Git in the given way only.
@@ -63,6 +63,9 @@ func assertRuns(t *testing.T, m *Model, cmd tea.Cmd, mode executionMode, want ..
 	}
 	if process == nil || len(calls) != 0 || !reflect.DeepEqual([][]string{process.Args}, want) {
 		t.Fatalf("terminal = %v, captured = %q; want the terminal for %q", process, calls, want)
+	}
+	if copied := process.Stderr != nil; copied != (mode == runsInTerminalKeepingErrors) {
+		t.Errorf("stderr copied = %v", copied)
 	}
 }
 
@@ -332,6 +335,21 @@ func TestSeveralStepsStopAtTheFirstFailure(t *testing.T) {
 	}
 }
 
+func TestGitMessagesDropsWhatGitDidNotWrite(t *testing.T) {
+	const stream = "Rebasing (1/2)\rpassword? hunter2\nerror: could not apply\nerr\nhint: resolve\n> typed\nfatal: last"
+	for _, size := range []int{1, 7, len(stream)} {
+		var w gitMessages
+		for chunk := range slices.Chunk([]byte(stream), size) {
+			if n, err := w.Write(chunk); n != len(chunk) || err != nil {
+				t.Fatal(n, err)
+			}
+		}
+		if got := w.String(); got != "error: could not apply\nhint: resolve\nfatal: last" {
+			t.Errorf("chunks of %d: kept %q", size, got)
+		}
+	}
+}
+
 // actionRepo is a repository with one commit, shown in a view of real Git.
 func actionRepo(t *testing.T, files ...string) (m *Model, run func(args ...string) string) {
 	t.Helper()
@@ -491,4 +509,21 @@ func TestDiscardStagedRename(t *testing.T) {
 	if got := run("status", "--porcelain"); got != "" {
 		t.Errorf("not restored: %q", got)
 	}
+}
+
+// The terminal is the test's own stderr here; what matters is that the reason is
+// still known afterwards.
+func TestTerminalActionsKeepGitsReason(t *testing.T) {
+	m, run := actionRepo(t)
+	run("switch", "-c", "side")
+	m.Repo.Branch = "side"
+	writeTracked(t, m.Repo.Path, "dirty\n")
+	assertShown(t, press(t, m, "b"), "rebase: error: cannot rebase: You have unstaged changes.\n", "\n    error: ")
+
+	m.Update(runeKey('m'))
+	for _, key := range "nope" {
+		m.Update(runeKey(key))
+	}
+	m.HandleInternalMsg(runExec(t, m.Update(tea.KeyMsg{Type: tea.KeyEnter})))
+	assertShown(t, m.View(), "merge: merge: nope - not something we can merge")
 }
