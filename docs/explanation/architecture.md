@@ -57,11 +57,12 @@ The walk inspects only the filesystem; a `.git` directory or pointer file marks 
 - `git status --porcelain=v2 --branch` (branch, ahead/behind, changes)
 - Default branch from the loose `refs/remotes/origin/HEAD` file, falling back to a single `git for-each-ref` query
 
-Unless `--no-fetch` is used, each local result is then queued for a fetch worker, which runs:
+Unless `--no-fetch` is used, each local result is then queued for a fetch worker. Linked worktrees of one repository share their refs, so the first checkout to arrive runs the network commands for the whole family:
 
 - `git fetch --prune`
-- `git status --porcelain=v2 --branch` via `Git.RefreshStatus` (identity and default branch are retained)
-- `git ls-remote --symref origin HEAD` only when the default branch has not been confirmed against the remote in the last 24 hours
+- `git ls-remote --symref origin HEAD` only when that checkout's default branch has not been confirmed against the remote in the last 24 hours
+
+Every checkout then runs `git status --porcelain=v2 --branch` via `Git.RefreshStatus` (identity is retained) and applies the shared fetch error or default branch. Checkouts that arrive during the fetch wait in the scheduler without occupying a fetch worker; later ones reuse its result.
 
 The Tea `Cmd` that wraps the channel is re-issued on every received message, so the UI streams one repo per turn until the channel closes.
 

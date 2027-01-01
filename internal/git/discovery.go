@@ -49,7 +49,8 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 		defer close(ch)
 		paths := make(chan string)
 		var refreshInput chan RepoInfo
-		refreshes := make(chan RepoInfo)
+		refreshes := make(chan refreshJob)
+		fetched := make(chan familyFetched)
 		var localWG, fetchWG, schedulerWG sync.WaitGroup
 
 		for range localStatusWorkers {
@@ -83,8 +84,17 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 				fetchWG.Add(1)
 				go func() {
 					defer fetchWG.Done()
-					for local := range refreshes {
-						result := refreshRepo(ctx, local, opts.Git, opts.Coordinator)
+					for job := range refreshes {
+						outcome := job.outcome
+						if outcome == nil {
+							outcome = fetchFamily(ctx, job.repo, opts.Git, opts.Coordinator)
+							select {
+							case fetched <- familyFetched{key: job.repo.CoordinatorKey(), outcome: outcome}:
+							case <-ctx.Done():
+								return
+							}
+						}
+						result := refreshMember(ctx, job.repo, opts.Git, outcome)
 						if !sendDiscovery(ctx, ch, result) {
 							return
 						}
@@ -94,7 +104,7 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 			schedulerWG.Add(1)
 			go func() {
 				defer schedulerWG.Done()
-				dispatchRefreshes(ctx, refreshInput, refreshes)
+				dispatchRefreshes(ctx, refreshInput, fetched, refreshes)
 			}()
 		}
 
@@ -132,12 +142,78 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 	return ch
 }
 
+// refreshJob is one checkout's turn on a fetch worker. A nil outcome makes the
+// checkout its family's leader: the worker fetches before refreshing its status.
+type refreshJob struct {
+	repo    RepoInfo
+	outcome *familyOutcome
+}
+
+// familyOutcome is the result of the one remote refresh shared by every checkout
+// with the same coordinator key. It is immutable once published.
+type familyOutcome struct {
+	revision uint64
+	skipped  bool
+	fetchErr error
+	// defaultBranch is empty when the remote has no HEAD. A zero
+	// defaultBranchCheckedAt means that nothing was confirmed.
+	defaultBranch          string
+	defaultBranchCheckedAt time.Time
+}
+
+// familyFetched tells the scheduler that a leader finished its family's fetch.
+type familyFetched struct {
+	key     string
+	outcome *familyOutcome
+}
+
+// remoteFamily is the scheduler's view of one coordinator key.
+type remoteFamily struct {
+	outcome *familyOutcome // nil while the leader is queued or fetching
+	waiting []RepoInfo
+}
+
 // dispatchRefreshes decouples local status workers from slow remote operations
 // while keeping the number of active fetches bounded by fetchWorkers.
-func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, workers chan<- RepoInfo) {
+//
+// The first checkout of a family to arrive leads it and fetches for everyone.
+// Checkouts arriving before that fetch ends are parked here, not on a worker, so
+// a large family cannot starve other repositories. Later ones reuse the outcome.
+func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-chan familyFetched, workers chan<- refreshJob) {
 	defer close(workers)
-	var pending []RepoInfo
-	for input != nil || len(pending) > 0 {
+	var pending []refreshJob
+	families := make(map[string]*remoteFamily)
+	unfetched := 0 // families whose leader is queued or fetching
+
+	accept := func(repo RepoInfo) {
+		key := repo.CoordinatorKey()
+		family := families[key]
+		switch {
+		case family == nil:
+			families[key] = &remoteFamily{}
+			unfetched++
+			pending = append(pending, refreshJob{repo: repo})
+		case family.outcome == nil:
+			family.waiting = append(family.waiting, repo)
+		default:
+			pending = append(pending, refreshJob{repo: repo, outcome: family.outcome})
+		}
+	}
+	publish := func(done familyFetched) {
+		family := families[done.key]
+		unfetched--
+		for _, repo := range family.waiting {
+			pending = append(pending, refreshJob{repo: repo, outcome: done.outcome})
+		}
+		family.waiting = nil
+		family.outcome = done.outcome
+		if done.outcome.skipped {
+			// Nothing was fetched, so a checkout arriving later leads a new attempt.
+			delete(families, done.key)
+		}
+	}
+
+	for input != nil || len(pending) > 0 || unfetched > 0 {
 		// Prefer accepting an already-waiting local result over dispatching another
 		// fetch so remote backpressure cannot starve local discovery.
 		select {
@@ -145,14 +221,14 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, workers chan<
 			if !ok {
 				input = nil
 			} else {
-				pending = append(pending, repo)
+				accept(repo)
 			}
 			continue
 		default:
 		}
 
-		var output chan<- RepoInfo
-		var next RepoInfo
+		var output chan<- refreshJob
+		var next refreshJob
 		if len(pending) > 0 {
 			output = workers
 			next = pending[0]
@@ -162,8 +238,10 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, workers chan<
 			if !ok {
 				input = nil
 			} else {
-				pending = append(pending, repo)
+				accept(repo)
 			}
+		case done := <-fetched:
+			publish(done)
 		case output <- next:
 			pending = pending[1:]
 		case <-ctx.Done():
@@ -172,42 +250,72 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, workers chan<
 	}
 }
 
-func refreshRepo(ctx context.Context, local RepoInfo, g Git, coordinator *OperationCoordinator) DiscoveryResult {
-	rp := local.Path
-	var revision uint64
-	var fetchErr error
+// fetchFamily performs the network part of a refresh once for every checkout
+// sharing leader's coordinator key.
+//
+// The leader alone decides whether to query the remote default branch. While its
+// own confirmation is within remoteDefaultBranchTTL, that confirmation stands for
+// the family and no query runs, even if siblings have none: they share one remote
+// and one set of refs. Otherwise one query runs after a successful fetch.
+func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *OperationCoordinator) *familyOutcome {
+	outcome := &familyOutcome{}
 	if coordinator != nil {
 		var ran bool
-		key := local.CoordinatorKey()
-		revision, ran, fetchErr = coordinator.Run(ctx, key, false, func(ctx context.Context) error {
-			return BackgroundFetch(ctx, g, rp)
+		outcome.revision, ran, outcome.fetchErr = coordinator.Run(ctx, leader.CoordinatorKey(), false, func(ctx context.Context) error {
+			return BackgroundFetch(ctx, g, leader.Path)
 		})
 		if !ran {
-			return DiscoveryResult{Path: rp, Skipped: true, Revision: revision, CoordinatorKey: key}
+			outcome.skipped = true
+			return outcome
 		}
 	} else {
-		fetchErr = BackgroundFetch(ctx, g, rp)
+		outcome.fetchErr = BackgroundFetch(ctx, g, leader.Path)
 	}
+	if outcome.fetchErr != nil {
+		return outcome
+	}
+	if time.Since(leader.DefaultBranchCheckedAt) < remoteDefaultBranchTTL {
+		outcome.defaultBranch = leader.DefaultBranch
+		outcome.defaultBranchCheckedAt = leader.DefaultBranchCheckedAt
+		return outcome
+	}
+	branch, err := g.GetRemoteDefaultBranch(ctx, leader.Path)
+	switch {
+	case err == nil && branch != "":
+		outcome.defaultBranch = branch
+		outcome.defaultBranchCheckedAt = time.Now()
+	case errors.Is(err, ErrNoRemoteHEAD):
+		// The remote answered without a HEAD; keep local detection until the TTL.
+		outcome.defaultBranchCheckedAt = time.Now()
+	}
+	return outcome
+}
+
+// refreshMember re-reads one checkout's status after its family's fetch and
+// applies the shared outcome. If a user operation superseded the fetch, every
+// checkout that was waiting for it is reported Skipped, without a status read.
+func refreshMember(ctx context.Context, local RepoInfo, g Git, outcome *familyOutcome) DiscoveryResult {
+	result := DiscoveryResult{Path: local.Path, Revision: outcome.revision, CoordinatorKey: local.CoordinatorKey()}
+	if outcome.skipped {
+		result.Skipped = true
+		return result
+	}
+	result.FetchErr = outcome.fetchErr
 	info, err := g.RefreshStatus(ctx, local)
 	if err != nil {
 		info = local
-		fetchErr = errors.Join(fetchErr, err)
-	}
-	if fetchErr == nil && time.Since(local.DefaultBranchCheckedAt) >= remoteDefaultBranchTTL {
-		branch, err := g.GetRemoteDefaultBranch(ctx, rp)
-		switch {
-		case err == nil && branch != "":
-			info.DefaultBranch = branch
-			info.DefaultBranchCheckedAt = time.Now()
+		result.FetchErr = errors.Join(outcome.fetchErr, err)
+	} else if outcome.defaultBranchCheckedAt.After(local.DefaultBranchCheckedAt) {
+		info.DefaultBranchCheckedAt = outcome.defaultBranchCheckedAt
+		if outcome.defaultBranch != "" {
+			info.DefaultBranch = outcome.defaultBranch
 			if info.Error == nil {
 				info.Status = computeStatus(info)
 			}
-		case errors.Is(err, ErrNoRemoteHEAD):
-			// The remote answered without a HEAD; keep local detection until the TTL.
-			info.DefaultBranchCheckedAt = time.Now()
 		}
 	}
-	return DiscoveryResult{Repo: info, FetchErr: fetchErr, Path: rp, Revision: revision, CoordinatorKey: local.CoordinatorKey()}
+	result.Repo = info
+	return result
 }
 
 // BackgroundFetch fetches on behalf of discovery or auto-refresh, bounded by
