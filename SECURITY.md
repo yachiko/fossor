@@ -33,7 +33,7 @@ Fossor is a local TUI that shells out to the `git` binary on behalf of the user.
 - **Repository-controlled configuration** can make `git` run commands. Fossor trusts every repository under the scan root as if you ran `git status` and `git fetch` in it yourself. See [Repository Trust Boundary](#repository-trust-boundary).
 - **Repository discovery** scans a directory you point it at. Fossor does not follow symlinks outside the requested root. A recursive scan (`-r`) does not search inside the repositories it finds below that root, which limits how many nested repositories (vendored clones, test fixtures) are scanned. The root itself is exempt: if it is a repository, the directories below it are still searched.
 - **Stale-lock cleanup** removes `.git/*.lock` files older than a threshold *and* not held by any live process (verified via `lsof` when available). It will not delete locks held by a running git process.
-- **Interactive git commands** (commit editor, rebase -i, merge conflict resolution) suspend the TUI and hand the terminal to `git`. Fossor passes through your existing environment — `$EDITOR`, `$GIT_*`, credentials helpers, etc. are honored as configured.
+- **Interactive git commands** (commit editor, rebase -i, merge conflict resolution) suspend the TUI and hand the terminal to `git`. Fossor passes through your existing environment — `$EDITOR`, `$GIT_SSH_COMMAND`, credentials helpers, etc. are honored as configured. The exception is variables that select a repository, such as `$GIT_DIR` (see [Defensive Measures](#defensive-measures)).
 - **`--open-cmd` / `$FOSSOR_OPEN_CMD`** runs the configured command with the selected repository path as its only argument. Set this to something you trust.
 
 ### Repository Trust Boundary
@@ -80,7 +80,8 @@ Fossor does not perform authentication. It assumes your git credentials are conf
 ## Defensive Measures
 
 - The binary is statically built and shipped with `-s -w` stripped symbols.
-- Background git invocations run with `exec.CommandContext` so they respect cancellation when the TUI shuts down. Commands built for the manage view's terminal hand-off and its file diff use plain `exec.Command` and run until they finish.
+- Background git invocations run with `exec.CommandContext` so they respect cancellation when the TUI shuts down. Commands built for the manage view's terminal hand-off and its file diff are not cancelled and run until they finish.
+- Every `git` process runs without the inherited variables that tie Git to one repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and similar), so a command can only act on the repository it was issued for.
 - Background git invocations ignore `core.fsmonitor` and refuse `ext::` remotes, whatever the repository configures (see [Repository Trust Boundary](#repository-trust-boundary)).
 - Bulk pull/fetch parallelism is capped at 8 to avoid resource exhaustion when scanning hundreds of repos.
 - Stale-lock removal is gated behind both an mtime threshold and a `lsof` holder check; PRs that tighten this further are welcome.

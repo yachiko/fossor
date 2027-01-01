@@ -132,3 +132,45 @@ func TestRemoteCallsRefuseExtTransport(t *testing.T) {
 		}
 	}
 }
+
+// Git applies inherited -c options before those on the command line, so the
+// hardening wins although these variables are passed on.
+func TestHardeningOverridesInheritedConfig(t *testing.T) {
+	script, marker := markerScript(t)
+	dir := setupTestRepo(t)
+	setRepoConfig(t, dir, "remote.origin.url", "ext::"+script)
+	t.Setenv("GIT_ALLOW_PROTOCOL", "")
+	if err := os.Unsetenv("GIT_ALLOW_PROTOCOL"); err != nil {
+		t.Fatal(err)
+	}
+	for name, env := range map[string]map[string]string{
+		"GIT_CONFIG_COUNT": {
+			"GIT_CONFIG_COUNT": "2",
+			"GIT_CONFIG_KEY_0": "core.fsmonitor", "GIT_CONFIG_VALUE_0": script,
+			"GIT_CONFIG_KEY_1": "protocol.ext.allow", "GIT_CONFIG_VALUE_1": "always",
+		},
+		"GIT_CONFIG_PARAMETERS": {
+			"GIT_CONFIG_PARAMETERS": "'core.fsmonitor=" + script + "' 'protocol.ext.allow=always'",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for key, value := range env {
+				t.Setenv(key, value)
+			}
+			for _, args := range [][]string{{"status"}, {"ls-remote", "origin"}} {
+				// Command has no hardening: it proves that the variables take effect.
+				out, _ := Command(dir, args...).CombinedOutput()
+				if !markerExists(t, marker) {
+					t.Fatalf("git %v did not run the inherited command: %s", args, out)
+				}
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+				_, _ = NewExecGit().RunCommand(context.Background(), dir, args...)
+				if markerExists(t, marker) {
+					t.Errorf("background git %v ran the inherited command", args)
+				}
+			}
+		})
+	}
+}

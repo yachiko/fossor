@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/yachiko/fossor/internal/gitexec"
 )
 
 // Git defines the interface for git operations.
@@ -57,7 +60,20 @@ func NewExecGit() *ExecGit {
 // editor or interactive rebase); background work should use the Git interface.
 // It runs Git as the user would, without hardeningOptions.
 func Command(path string, args ...string) *exec.Cmd {
-	return exec.Command("git", append([]string{"-C", path}, args...)...)
+	return gitexec.Command(context.Background(), append([]string{"-C", path}, args...)...)
+}
+
+// ReportIgnoredEnv writes one line to w, and to the debug log, if the
+// environment names a repository that Fossor's Git commands ignore. Values are
+// left out; they are paths the user may not want on screen.
+func ReportIgnoredEnv(w io.Writer) {
+	names := gitexec.IgnoredVars()
+	if len(names) == 0 {
+		return
+	}
+	notice := fmt.Sprintf("ignoring %s from the environment", strings.Join(names, ", "))
+	_, _ = fmt.Fprintln(w, "fossor: "+notice)
+	debugLog("%s", notice)
 }
 
 func (g *ExecGit) run(ctx context.Context, path string, args ...string) (string, error) {
@@ -99,9 +115,9 @@ var hardeningOptions = []string{
 
 func runGitRawOnce(ctx context.Context, path string, args ...string) (string, error) {
 	allArgs := slices.Concat(hardeningOptions, []string{"-C", path}, args)
-	cmd := exec.CommandContext(ctx, "git", allArgs...)
+	cmd := gitexec.Command(ctx, allArgs...)
 	// Fail rather than prompt for credentials underneath the TUI.
-	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+	cmd.Env = append(cmd.Env, "GIT_TERMINAL_PROMPT=0")
 	detach(cmd)
 	// Do not wait indefinitely for descendants that inherited the output pipes.
 	cmd.WaitDelay = time.Second
@@ -818,6 +834,7 @@ func (g *ExecGit) SwitchBranch(ctx context.Context, path, branch string) (string
 func (g *ExecGit) RunShellCommand(ctx context.Context, dir string, name string, args ...string) (string, error) {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = dir
+	cmd.Env = gitexec.Environ() // name may be or run Git
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
