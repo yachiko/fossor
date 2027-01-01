@@ -62,6 +62,15 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 - Cons: The header status counts shift while you're still on the main screen.
 - Mitigation: The status bar shows a spinner + count while discovery runs.
 
+## Recent Fetches Are Not Repeated
+
+**Choice**: Discovery skips the fetch for a repository and remote that it fetched successfully within the last five minutes, and shows the rows as verified.
+
+- Pros: Quitting and reopening Fossor costs no network time. Each skipped fetch saves a round trip even when nothing changed.
+- Cons: Right after launch, `Ahead` / `Behind` can be up to five minutes behind the remote.
+- Mitigation: `f` / `F` and pull always contact the remote. There is deliberately no flag for the window.
+- Why Fossor's own record: `FETCH_HEAD` is per worktree, and its modification time tells neither which remote was fetched nor whether the fetch was complete. The cost is that fetches made outside discovery go unnoticed and may be repeated once.
+
 ## Recursive Scan Stops at Repositories
 
 **Choice**: With `-r`, a directory that contains `.git` is treated as a repository and never searched for more. The scanned directory itself is the only exception.
@@ -115,6 +124,7 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 | TUI framework       | Bubble Tea                              | Mature reactor model             | Breaking changes occasional  | Stable      |
 | CLI framework       | Cobra                                   | Free `--version` / `--help`      | Binary-size cost             | Stable      |
 | Discovery           | Streaming via channel                   | Live feedback                    | More UI churn                | Stable      |
+| Discovery fetch     | Skipped if under five minutes old       | Fast restarts                    | Remote state can lag briefly | Stable      |
 | Recursive scan      | Stops at each repo below the root       | Working trees are never walked   | Nested repos not listed      | Stable      |
 | Bulk parallelism    | Capped at 8                             | Predictable on big trees         | Slower on huge networks      | Provisional |
 | Stale-lock recovery | Auto, behind mtime + `lsof` gates       | Self-heals after git crashes     | Requires `lsof` for full safety | Stable    |

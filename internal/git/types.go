@@ -61,6 +61,11 @@ type RepoInfo struct {
 	// DefaultBranchCheckedAt records when DefaultBranch was last confirmed
 	// against the remote, so discovery can skip the network query while fresh.
 	DefaultBranchCheckedAt time.Time
+	// LastFetchedAt is when discovery last started a successful fetch covering
+	// this checkout, and LastFetchedRemote is the remote it contacted. Fetches
+	// made by the user, in Fossor or elsewhere, are not recorded.
+	LastFetchedAt     time.Time
+	LastFetchedRemote string
 }
 
 // CoordinatorKey identifies the shared git state that remote operations must

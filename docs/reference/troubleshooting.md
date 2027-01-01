@@ -41,6 +41,10 @@ If repos are missing below a directory that isn't a working repository, check it
 
 Submodules are never listed. See the [CLI reference](cli.md#recursive-scan) for the exact rules.
 
+## Ahead / Behind Looks Out of Date Right After Starting
+
+Discovery does not repeat a fetch it made less than five minutes ago, so commits pushed to the remote since then are not shown yet. Press `f` to fetch the selected repo or `F` to fetch all of them. See [Design choices](../explanation/design-choices.md#recent-fetches-are-not-repeated) for the reasoning.
+
 ## `fossor: command not found` After `go install`
 
 `go install` puts binaries in `$(go env GOBIN)`, which defaults to `~/go/bin`. Ensure that directory is on your `PATH`:

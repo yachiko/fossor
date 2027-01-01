@@ -604,3 +604,49 @@ func TestE2E_DiscoveryFetchesEveryRemoteOfWorktreeFamily(t *testing.T) {
 		}
 	}
 }
+
+func TestE2E_DiscoverySkipsRecentFetch(t *testing.T) {
+	oldCacheDir := git.CacheDir
+	git.CacheDir = t.TempDir()
+	t.Cleanup(func() { git.CacheDir = oldCacheDir })
+
+	source, bare := setupRepoWithRemote(t)
+	root := t.TempDir()
+	gitCmd(t, source, "clone", bare, filepath.Join(root, "app"))
+
+	// discover scans like one launch of the app and returns the final row.
+	discover := func() git.RepoInfo {
+		t.Helper()
+		cached := make(map[string]git.RepoInfo)
+		for _, repo := range git.LoadDiscoveryCache(root, false) {
+			cached[repo.Path] = repo
+		}
+		var rows []git.RepoInfo
+		for result := range git.Discover(context.Background(), git.DiscoveryOptions{
+			RootDir: root, Git: git.NewExecGit(), Fetch: true, Coordinator: git.NewOperationCoordinator(), CachedRepos: cached,
+		}) {
+			if result.Local || result.LocalDone {
+				continue
+			}
+			if result.FetchErr != nil {
+				t.Error(result.FetchErr)
+			}
+			rows = append(rows, result.Repo)
+		}
+		if len(rows) != 1 {
+			t.Fatalf("terminal rows = %+v, want one", rows)
+		}
+		git.SaveDiscoveryCache(root, false, git.NextDiscoveryCacheSeq(), rows)
+		return rows[0]
+	}
+
+	commitToBare(t, bare, "first")
+	if got := discover(); got.Behind != 1 {
+		t.Errorf("first launch: behind = %d, want 1", got.Behind)
+	}
+	// A commit that only a fetch could reveal proves that none ran.
+	commitToBare(t, bare, "second")
+	if got := discover(); got.Behind != 1 || got.Status != git.StatusBehind {
+		t.Errorf("second launch: behind = %d, status = %v; want the first fetch's 1 and Behind", got.Behind, got.Status)
+	}
+}
