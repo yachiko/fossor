@@ -317,12 +317,14 @@ func (m *Model) pullAll() tea.Cmd {
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
-		if m.IsActionable(r) {
+		if m.Verification(r.Path).RemoteActionable() {
 			repos = append(repos, r)
 		}
 	}
 	if len(repos) == 0 {
-		return nil
+		return func() tea.Msg {
+			return common.StatusMsg{Text: "No visible repos ready to pull", AutoClear: true}
+		}
 	}
 	m.bulkBatch++
 	batch, total := m.bulkBatch, len(repos)
@@ -358,12 +360,14 @@ func (m *Model) fetchAll() tea.Cmd {
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
-		if m.IsActionable(r) {
+		if m.Verification(r.Path).RemoteActionable() {
 			repos = append(repos, r)
 		}
 	}
 	if len(repos) == 0 {
-		return nil
+		return func() tea.Msg {
+			return common.StatusMsg{Text: "No visible repos ready to fetch", AutoClear: true}
+		}
 	}
 	m.bulkBatch++
 	batch, total := m.bulkBatch, len(repos)

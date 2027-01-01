@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Bulk pull, fetch and switch no longer read the repo list from a background goroutine while it is being updated and re-sorted.
 - Bulk pull, fetch and switch report their outcome once, after the last repo has finished, with counts and the names of failed repos, e.g. `Bulk pull complete: 12 ok, 2 failed (api, web)`. Previously the message said only `Bulk pull complete`, even if every repo failed, and a late `pull x done` could replace it.
 - Bulk pull and fetch now update each row's remote state like `p` and `f` do: a failure marks the row as a remote error, and a success marks it as verified.
+- Bulk pull and fetch include rows marked as a remote error, so pressing `P` or `F` again retries them, and show a message when no visible repo is eligible instead of doing nothing.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

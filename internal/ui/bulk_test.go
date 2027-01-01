@@ -279,3 +279,52 @@ func deliverBulk(a *App, ticks []common.BulkOperationTickMsg) {
 		}
 	}
 }
+
+func TestBulkRemoteOperationRetriesFailedRows(t *testing.T) {
+	for _, key := range []string{"F", "P"} {
+		t.Run(key, func(t *testing.T) {
+			offline := errors.New("offline")
+			g := &bulkGit{fail: map[string]error{"/alpha": offline, "/beta": offline}}
+			a := newBulkApp(t, g, "alpha", "beta")
+			a.mainScreen.AddCachedRepo(git.RepoInfo{Path: "/cached", Name: "cached"})
+			assertStates := func(want mainscreen.VerificationState) {
+				t.Helper()
+				for _, path := range []string{"/alpha", "/beta"} {
+					if got := a.mainScreen.Verification(path); got != want {
+						t.Errorf("%s verification = %v, want %v", path, got, want)
+					}
+				}
+			}
+
+			deliverBulk(a, startBulk(t, a, key))
+			assertStates(mainscreen.RemoteError)
+
+			g.fail = nil
+			ticks := startBulk(t, a, key)
+			var paths []string
+			for _, tick := range ticks {
+				paths = append(paths, tick.Path)
+				if tick.Total != 2 {
+					t.Errorf("%s total = %d, want 2", tick.Path, tick.Total)
+				}
+			}
+			if want := []string{"/alpha", "/beta"}; !slices.Equal(paths, want) {
+				t.Errorf("retried %v, want %v", paths, want)
+			}
+			deliverBulk(a, ticks)
+			assertStates(mainscreen.Verified)
+			if got := a.mainScreen.Verification("/cached"); got != mainscreen.Unverified {
+				t.Errorf("cached row verification = %v, want unverified", got)
+			}
+		})
+	}
+}
+
+func TestBulkSwitchSkipsRemoteErrorRows(t *testing.T) {
+	a := newBulkApp(t, &bulkGit{}, "alpha", "beta")
+	a.mainScreen.SetVerification("/alpha", mainscreen.RemoteError)
+	ticks := startBulk(t, a, "D")
+	if len(ticks) != 1 || ticks[0].Path != "/beta" || ticks[0].Total != 1 {
+		t.Errorf("switch ticks = %+v, want only /beta", ticks)
+	}
+}

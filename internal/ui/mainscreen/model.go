@@ -67,6 +67,13 @@ func (s VerificationState) Actionable() bool {
 	return s == Verified || s == Checking
 }
 
+// RemoteActionable reports whether a bulk pull or fetch may include the row.
+// Only rows not read by this scan yet are excluded: a remote error says nothing
+// against the local state, and repeating the operation is how it is resolved.
+func (s VerificationState) RemoteActionable() bool {
+	return s != Unverified
+}
+
 // Model is the main screen model.
 type Model struct {
 	Repos        []git.RepoInfo

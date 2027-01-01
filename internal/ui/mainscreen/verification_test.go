@@ -4,10 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
 
 	"github.com/yachiko/fossor/internal/git"
+	"github.com/yachiko/fossor/internal/ui/common"
 	"github.com/yachiko/fossor/internal/ui/uitest"
 )
 
@@ -49,11 +51,20 @@ func TestPruneRemovesStaleCachedRows(t *testing.T) {
 func TestBulkOperationsIgnoreUnverifiedRows(t *testing.T) {
 	m := New(nil, "", "")
 	m.AddCachedRepo(git.RepoInfo{Path: "/cached"})
-	if cmd := m.pullAll(); cmd != nil {
-		t.Error("pull-all returned a command with only an unverified row")
-	}
-	if cmd := m.fetchAll(); cmd != nil {
-		t.Error("fetch-all returned a command with only an unverified row")
+	for _, tc := range []struct {
+		cmd  tea.Cmd
+		want string
+	}{
+		{m.pullAll(), "No visible repos ready to pull"},
+		{m.fetchAll(), "No visible repos ready to fetch"},
+	} {
+		if tc.cmd == nil {
+			t.Errorf("no command, want status %q", tc.want)
+			continue
+		}
+		if got, want := tc.cmd(), (common.StatusMsg{Text: tc.want, AutoClear: true}); got != want {
+			t.Errorf("message = %#v, want %#v", got, want)
+		}
 	}
 }
 
