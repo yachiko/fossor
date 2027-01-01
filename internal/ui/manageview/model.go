@@ -51,6 +51,9 @@ type Model struct {
 	repoRequest, stashRequest, stashDiffRequest, branchesRequest uint64
 	stagedDiffRequest, locksRequest                              uint64
 
+	// Cancel the latest load of each kind; nil before the first one.
+	cancelDiff, cancelStashDiff, cancelStagedDiff context.CancelFunc
+
 	activeTab int
 
 	// Action system
@@ -292,14 +295,39 @@ func (m *Model) loadChanges() tea.Cmd {
 	}
 }
 
+// supersede cancels the previous load of a kind and returns the context for the
+// next one. The load must call the returned function when it ends.
+func (m *Model) supersede(previous *context.CancelFunc) (context.Context, context.CancelFunc) {
+	if *previous != nil {
+		(*previous)()
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	*previous = cancel
+	return ctx, cancel
+}
+
+// loadedDiff renders the result of a diff load unless the load failed or was
+// cancelled in the meantime.
+func loadedDiff(ctx context.Context, diff git.Diff, err error) (viewport.Model, error) {
+	if err == nil {
+		err = ctx.Err()
+	}
+	if err != nil {
+		return viewport.Model{}, err
+	}
+	return diffContent(diff), nil
+}
+
 func (m *Model) loadDiff(change git.ChangeInfo) tea.Cmd {
-	g, ctx := m.Git, m.ctx
-	repoPath := m.Repo.Path
+	g, repoPath := m.Git, m.Repo.Path
+	ctx, cancel := m.supersede(&m.cancelDiff)
 	m.diffRequest++
 	request, session := m.diffRequest, m.sessionID
 	return func() tea.Msg {
+		defer cancel()
 		diff, err := g.GetFileDiff(ctx, repoPath, change)
-		return diffLoadedMsg{path: change.DestinationPath, content: diffContent(diff), err: err, session: session, request: request}
+		content, err := loadedDiff(ctx, diff, err)
+		return diffLoadedMsg{path: change.DestinationPath, content: content, err: err, session: session, request: request}
 	}
 }
 
@@ -330,12 +358,15 @@ func (m *Model) loadStashDiff(index int) tea.Cmd {
 	if index < 0 || index >= len(m.stashEntries) {
 		return nil
 	}
-	entry := m.stashEntries[index]
+	g, entry := m.Git, m.stashEntries[index]
+	ctx, cancel := m.supersede(&m.cancelStashDiff)
 	m.stashDiffRequest++
 	request, session := m.stashDiffRequest, m.sessionID
 	return func() tea.Msg {
-		diff, err := m.Git.GetStashDiff(m.ctx, repoPath, entry.Ref)
-		return stashDiffLoadedMsg{content: diffContent(diff), err: err, entry: entry.Ref, session: session, path: repoPath, request: request}
+		defer cancel()
+		diff, err := g.GetStashDiff(ctx, repoPath, entry.Ref)
+		content, err := loadedDiff(ctx, diff, err)
+		return stashDiffLoadedMsg{content: content, err: err, entry: entry.Ref, session: session, path: repoPath, request: request}
 	}
 }
 
@@ -350,12 +381,15 @@ func (m *Model) loadBranches() tea.Cmd {
 }
 
 func (m *Model) loadStagedDiff() tea.Cmd {
-	repoPath := m.Repo.Path
+	g, repoPath := m.Git, m.Repo.Path
+	ctx, cancel := m.supersede(&m.cancelStagedDiff)
 	m.stagedDiffRequest++
 	request, session := m.stagedDiffRequest, m.sessionID
 	return func() tea.Msg {
-		diff, err := m.Git.GetStagedDiff(m.ctx, repoPath)
-		return stagedDiffLoadedMsg{content: diffContent(diff), err: err, session: session, path: repoPath, request: request}
+		defer cancel()
+		diff, err := g.GetStagedDiff(ctx, repoPath)
+		content, err := loadedDiff(ctx, diff, err)
+		return stagedDiffLoadedMsg{content: content, err: err, session: session, path: repoPath, request: request}
 	}
 }
 

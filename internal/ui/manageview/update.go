@@ -167,6 +167,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashDiffRequest) || msg.entry != m.selectedStashRef() {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		m.stashDiffErr = msg.err
 		if msg.err != nil {
 			m.stashDiffLoaded = false
@@ -195,6 +198,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case stagedDiffLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stagedDiffRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		if msg.err != nil {
 			m.statusMsg = "staged diff: " + msg.err.Error()
