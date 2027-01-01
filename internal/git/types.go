@@ -93,6 +93,11 @@ func (c ChangeInfo) Pathspecs() []string {
 	return []string{c.SourcePath, c.DestinationPath}
 }
 
+// isUntracked accepts the marker in either column, as the UI does.
+func (c ChangeInfo) isUntracked() bool {
+	return c.Staged == '?' || c.Unstaged == '?'
+}
+
 // StashInfo describes one entry in the stash reflog.
 type StashInfo struct {
 	Ref     string

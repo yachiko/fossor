@@ -23,7 +23,7 @@ type Git interface {
 	GetRemote(ctx context.Context, path string) (string, error)
 	GetAheadBehind(ctx context.Context, path, branch string) (int, int, error)
 	GetChanges(ctx context.Context, path string) ([]ChangeInfo, error)
-	GetFileDiff(ctx context.Context, path, filePath string, isSubmodule bool) (string, error)
+	GetFileDiff(ctx context.Context, path string, change ChangeInfo) (string, error)
 	GetStagedDiff(ctx context.Context, path string) (string, error)
 	GetStashes(ctx context.Context, path string) ([]StashInfo, error)
 	GetStashDiff(ctx context.Context, path, ref string) (string, error)
@@ -298,25 +298,79 @@ func (g *ExecGit) GetChanges(ctx context.Context, path string) ([]ChangeInfo, er
 	return changes, nil
 }
 
-// GetFileDiff returns the working-tree diff for a changed path. Untracked
-// files are compared against /dev/null because ordinary git diff omits them.
-func (g *ExecGit) GetFileDiff(ctx context.Context, path, filePath string, isSubmodule bool) (string, error) {
-	if isSubmodule {
-		return g.runRaw(ctx, path, "diff", "--submodule=log", "HEAD", "--", filePath)
+// GetFileDiff returns the raw diff between HEAD and the working tree for a
+// changed path, covering both endpoints of a rename. An empty diff with a nil
+// error means there is nothing to show. When ctx ends first, the error wraps
+// ctx.Err().
+func (g *ExecGit) GetFileDiff(ctx context.Context, path string, change ChangeInfo) (string, error) {
+	var diff string
+	var err error
+	if change.isUntracked() && !change.IsSubmodule {
+		diff, err = g.untrackedDiff(ctx, path, change.DestinationPath)
+	} else {
+		diff, err = g.trackedDiff(ctx, path, change)
 	}
-	diff, err := g.runRaw(ctx, path, "diff", "HEAD", "--", filePath)
 	if err != nil {
-		return "", err
-	}
-	if diff != "" {
-		return diff, nil
-	}
-	// git diff --no-index exits with status 1 when it finds a difference.
-	diff, err = g.runRaw(ctx, path, "diff", "--no-index", "--", "/dev/null", filePath)
-	if err != nil && diff == "" {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			// A killed process reports only its signal.
+			return "", fmt.Errorf("git diff: %w", ctxErr)
+		}
 		return "", err
 	}
 	return diff, nil
+}
+
+func (g *ExecGit) trackedDiff(ctx context.Context, path string, change ChangeInfo) (string, error) {
+	diffAgainst := func(base string) (string, error) {
+		args := []string{"diff"}
+		if change.IsSubmodule {
+			args = append(args, "--submodule=log")
+		}
+		args = append(args, base, "--")
+		for _, p := range change.Pathspecs() {
+			// `--` only ends option parsing; without the magic prefix Git would
+			// still expand glob and magic characters in the name.
+			args = append(args, ":(literal)"+p)
+		}
+		return g.runRaw(ctx, path, args...)
+	}
+
+	diff, err := diffAgainst("HEAD")
+	if err == nil {
+		return diff, nil
+	}
+	if _, headErr := g.run(ctx, path, "rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
+		return "", err
+	}
+	// Before the first commit everything is new relative to the empty tree. Its
+	// ID depends on the repository's hash algorithm; stdin is empty here.
+	emptyTree, treeErr := g.run(ctx, path, "hash-object", "-t", "tree", "--stdin")
+	if treeErr != nil {
+		return "", err
+	}
+	return diffAgainst(emptyTree)
+}
+
+// untrackedDiff compares a file against /dev/null, because ordinary git diff
+// omits untracked files. Unlike tracked diffs it takes a plain path, not a
+// pathspec.
+func (g *ExecGit) untrackedDiff(ctx context.Context, path, file string) (string, error) {
+	// Git cannot compare /dev/null with a directory. Status lists one only for a
+	// nested repository or a symlink to a directory; neither has a diff to show.
+	if info, err := os.Stat(filepath.Join(path, file)); err == nil && info.IsDir() {
+		return "", nil
+	}
+	if file == "-" {
+		file = "./-" // a bare dash means stdin
+	}
+	diff, err := g.runRaw(ctx, path, "diff", "--no-index", "--", "/dev/null", file)
+	// Exit status 1 means "differences found", but also "could not access", which
+	// prints no diff.
+	var exitErr *exec.ExitError
+	if diff != "" && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+		return diff, nil
+	}
+	return diff, err
 }
 
 func (g *ExecGit) GetStagedDiff(ctx context.Context, path string) (string, error) {
