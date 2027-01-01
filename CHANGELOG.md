@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 - CI now also runs on pushes to `main` and on pull requests that target another branch (stacked PRs). `make lint` runs golangci-lint instead of only printing a success message.
+- `make testdata-reset` no longer adds `safe.directory = *` to your global Git configuration. If you ran it before, remove the entries with `git config --global --unset-all safe.directory`.
 - Discovery parallelism is no longer a flat 50. It now scales with the machine (`4×NumCPU`, floored at 8, capped at 16). On directories with hundreds of repos this reduces peak file-descriptor pressure on macOS (default `ulimit -n` of 256) without measurably hurting throughput.
 - CodeQL workflow (`security-and-quality` query pack) running on push, PR, and a weekly schedule.
 - Discovery fetches once per repository and remote instead of once per checkout. Linked worktrees whose branches track the same remote share a single `git fetch`, and all worktrees of a repository share one default-branch query, so a repository with many worktrees no longer delays the scan.
