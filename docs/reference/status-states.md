@@ -16,8 +16,8 @@ The `Status` column on the main screen summarizes each repo into one of the stat
 | `Non-default` | Red     | Currently checked out to a branch that isn't the default. Overrides any other state.          |
 | `Error`       | Red     | Discovery failed (e.g. corrupted `.git`, permission denied). Inspect with `FOSSOR_DEBUG=1`.   |
 | `…` (dots)    | Muted   | Discovery is still in progress for this repo.                                                 |
-| `stale`       | Muted   | A row restored from the discovery cache that has not been read yet (usually a fraction of a second). Not counted, filterable or actionable. |
-| `remote error` | Red | Local inspection worked but `git fetch` failed. Select the row to see the reason in the status bar. Pull and fetch remain available; it is not counted or filterable. |
+| `stale`       | Muted   | A row restored from the discovery cache that has not been read yet (usually a fraction of a second). Not counted or filterable, and locked, see [below](#what-each-state-permits). |
+| `remote error` | Red | Local state was read, but the latest fetch or pull failed, so `Ahead` / `Behind` may be outdated. Select the row to see the reason in the status bar. Local work stays available. Counted and filtered as `Error`. |
 
 While a repository's discovery fetch is still running, its whole row is dimmed while still showing its live status and status colour: local state (branch, changes, non-default) is current, and only Ahead / Behind may change once the fetch lands. Such rows are counted, filterable and fully actionable, including in the manage view and bulk operations; pull, fetch and push perform their own network round-trip and take priority over the pending discovery fetch.
 
@@ -28,6 +28,21 @@ Acting on a repository during the scan does not leave its row dimmed:
 - When both your pull or fetch and a discovery fetch ran, the later one decides whether the row is a `remote error`.
 
 The scan counts as complete only when no row is waiting for such a follow-up.
+
+## What Each State Permits
+
+Only rows that the current scan has not read yet are locked. A failed fetch never locks a repo.
+
+| Row                                | `d` / `D` | `P` / `F` | Manage view                  |
+| ---------------------------------- | --------- | --------- | ---------------------------- |
+| `stale`                            | Skipped   | Skipped   | Locked except pull and fetch |
+| Dimmed (discovery fetch pending)   | Yes       | Yes       | Fully usable                 |
+| `remote error`                     | Yes       | Yes       | Fully usable                 |
+| Any other                          | Yes       | Yes       | Fully usable                 |
+
+A manage view opened on a `stale` row unlocks as soon as the row has been read. It does not show whether the row is a `remote error`; the main screen does.
+
+**Warning:** Local actions use the remote-tracking refs of the last successful fetch. See [Delete a Branch](../how-to/manage-stashes-and-branches.md#delete-a-branch) for the one action where this can matter.
 
 ## Reason for a `remote error`
 
@@ -63,7 +78,7 @@ If `--no-fetch` is passed, remote refs are not refreshed before this computation
 
 ## Status Filter
 
-Press `t` on the main screen to cycle through the filter. The filter only includes verified states that have at least one matching repo, plus `All` at the end. Bulk actions operate on rows in the filtered view, not the entire directory: `P` and `F` on every row except `stale` ones, `D` only on rows that are neither `stale` nor `remote error`.
+Press `t` on the main screen to cycle through the filter. The filter only includes verified states that have at least one matching repo, plus `All` at the end. Bulk actions operate on rows in the filtered view, not the entire directory: `P` and `F` on every row except `stale` ones, `D` on those of them that are not on their default branch.
 
 ## See Also
 

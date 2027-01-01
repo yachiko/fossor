@@ -322,7 +322,7 @@ func (m *Model) pullAll() tea.Cmd {
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
-		if m.Verification(r.Path).RemoteActionable() {
+		if m.IsActionable(r) {
 			repos = append(repos, r)
 		}
 	}
@@ -366,7 +366,7 @@ func (m *Model) fetchAll() tea.Cmd {
 	var repos []git.RepoInfo
 	for _, idx := range m.visibleIndices() {
 		r := m.Repos[idx]
-		if m.Verification(r.Path).RemoteActionable() {
+		if m.IsActionable(r) {
 			repos = append(repos, r)
 		}
 	}

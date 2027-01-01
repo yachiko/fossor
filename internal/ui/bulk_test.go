@@ -320,11 +320,16 @@ func TestBulkRemoteOperationRetriesFailedRows(t *testing.T) {
 	}
 }
 
-func TestBulkSwitchSkipsRemoteErrorRows(t *testing.T) {
+func TestBulkSwitchSkipsOnlyUnreadRows(t *testing.T) {
 	a := newBulkApp(t, &bulkGit{}, "alpha", "beta")
 	a.mainScreen.SetVerification("/alpha", mainscreen.RemoteError)
+	a.mainScreen.AddCachedRepo(git.RepoInfo{Path: "/cached", Name: "cached", Branch: "topic", DefaultBranch: "main"})
 	ticks := startBulk(t, a, "D")
-	if len(ticks) != 1 || ticks[0].Path != "/beta" || ticks[0].Total != 1 {
-		t.Errorf("switch ticks = %+v, want only /beta", ticks)
+	var paths []string
+	for _, tick := range ticks {
+		paths = append(paths, tick.Path)
+	}
+	if want := []string{"/alpha", "/beta"}; !slices.Equal(paths, want) || ticks[0].Total != 2 {
+		t.Errorf("switch ticks = %+v, want %v", ticks, want)
 	}
 }

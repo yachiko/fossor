@@ -19,7 +19,7 @@ From the **main screen**:
 
 Bulk operations stream status into the bottom status bar (`pull repo-x done`, or `pull repo-x (error)`) and finish with a summary such as `Bulk pull complete: 12 ok, 2 failed (api, web)`. The summary names up to three failed repos and clears after a few seconds. Fossor caps concurrency at 8 in-flight git processes — sufficient throughput without exhausting file descriptors or your network's connection budget.
 
-A repo whose bulk pull or fetch failed is marked as a remote error, just as after a failed `p` or `f`. Select the row to see the reason in the status bar. Press `P` or `F` again to retry: bulk pull and fetch include these rows, and a success clears the error. `D` skips them until then.
+A repo whose bulk pull or fetch failed is marked as a remote error, just as after a failed `p` or `f`. Select the row to see the reason in the status bar. Press `P` or `F` again to retry: bulk pull and fetch include these rows, and a success clears the error. `d` and `D` work on them as on any other row.
 
 ## Switch Everyone to the Default Branch
 

@@ -37,6 +37,12 @@ Press `4` for the **Branches tab**. You'll see every local branch with ahead/beh
 
 **Note:** If your working tree is dirty, switching will fail. Either stash (`s` on the Status tab) or commit first.
 
+## Delete a Branch
+
+`d` runs `git branch -d`, which refuses a branch that is not merged into its upstream, or into the current branch if it has no upstream. Git compares with the upstream as of the last successful fetch.
+
+**Warning:** If the branch was deleted or rewritten on the remote since then, `d` can delete a local branch that holds the only remaining copy of its commits. Fetch (`f` on the Status tab) before you delete branches of a repo marked `remote error`. To undo a deletion, run `git branch <name> <commit>` with the commit that Git printed, or look it up in `git reflog`.
+
 ## Common Recipes
 
 ### Create a feature branch from `main`
