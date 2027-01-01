@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -23,10 +24,10 @@ type Git interface {
 	GetRemote(ctx context.Context, path string) (string, error)
 	GetAheadBehind(ctx context.Context, path, branch string) (int, int, error)
 	GetChanges(ctx context.Context, path string) ([]ChangeInfo, error)
-	GetFileDiff(ctx context.Context, path string, change ChangeInfo) (string, error)
-	GetStagedDiff(ctx context.Context, path string) (string, error)
+	GetFileDiff(ctx context.Context, path string, change ChangeInfo) (Diff, error)
+	GetStagedDiff(ctx context.Context, path string) (Diff, error)
 	GetStashes(ctx context.Context, path string) ([]StashInfo, error)
-	GetStashDiff(ctx context.Context, path, ref string) (string, error)
+	GetStashDiff(ctx context.Context, path, ref string) (Diff, error)
 	GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error)
 	GetLog(ctx context.Context, path string, n int) ([]CommitInfo, error)
 	Fetch(ctx context.Context, path string) error
@@ -70,6 +71,13 @@ func (g *ExecGit) runRaw(ctx context.Context, path string, args ...string) (stri
 const BackgroundRemoteTimeout = 2 * time.Minute
 
 func runGitRawOnce(ctx context.Context, path string, args ...string) (string, error) {
+	var stdout bytes.Buffer
+	err := runGitTo(ctx, &stdout, path, args...)
+	return stdout.String(), err
+}
+
+// runGitTo runs Git in the background with its standard output sent to stdout.
+func runGitTo(ctx context.Context, stdout io.Writer, path string, args ...string) error {
 	allArgs := append([]string{"-C", path}, args...)
 	cmd := exec.CommandContext(ctx, "git", allArgs...)
 	// Fail rather than prompt for credentials underneath the TUI.
@@ -78,8 +86,8 @@ func runGitRawOnce(ctx context.Context, path string, args ...string) (string, er
 	// Do not wait indefinitely for descendants that inherited the output pipes.
 	cmd.WaitDelay = time.Second
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
+	var stderr bytes.Buffer
+	cmd.Stdout = stdout
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
@@ -88,11 +96,11 @@ func runGitRawOnce(ctx context.Context, path string, args ...string) (string, er
 	}
 	if err != nil {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return stdout.String(), fmt.Errorf("git %s timed out: %w", args[0], ctx.Err())
+			return fmt.Errorf("git %s timed out: %w", args[0], ctx.Err())
 		}
-		return stdout.String(), fmt.Errorf("%s: %w", strings.TrimSpace(stderr.String()), err)
+		return fmt.Errorf("%s: %w", strings.TrimSpace(stderr.String()), err)
 	}
-	return stdout.String(), nil
+	return nil
 }
 
 // Sanitize makes untrusted text safe for terminal display. It preserves valid
@@ -300,10 +308,10 @@ func (g *ExecGit) GetChanges(ctx context.Context, path string) ([]ChangeInfo, er
 
 // GetFileDiff returns the raw diff between HEAD and the working tree for a
 // changed path, covering both endpoints of a rename. An empty diff with a nil
-// error means there is nothing to show. When ctx ends first, the error wraps
-// ctx.Err().
-func (g *ExecGit) GetFileDiff(ctx context.Context, path string, change ChangeInfo) (string, error) {
-	var diff string
+// error means there is nothing to show; a large one is truncated. When ctx ends
+// first, the error wraps ctx.Err().
+func (g *ExecGit) GetFileDiff(ctx context.Context, path string, change ChangeInfo) (Diff, error) {
+	var diff Diff
 	var err error
 	if change.isUntracked() && !change.IsSubmodule {
 		diff, err = g.untrackedDiff(ctx, path, change.DestinationPath)
@@ -313,15 +321,15 @@ func (g *ExecGit) GetFileDiff(ctx context.Context, path string, change ChangeInf
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			// A killed process reports only its signal.
-			return "", fmt.Errorf("git diff: %w", ctxErr)
+			return Diff{}, fmt.Errorf("git diff: %w", ctxErr)
 		}
-		return "", err
+		return Diff{}, err
 	}
 	return diff, nil
 }
 
-func (g *ExecGit) trackedDiff(ctx context.Context, path string, change ChangeInfo) (string, error) {
-	diffAgainst := func(base string) (string, error) {
+func (g *ExecGit) trackedDiff(ctx context.Context, path string, change ChangeInfo) (Diff, error) {
+	diffAgainst := func(base string) (Diff, error) {
 		args := []string{"diff"}
 		if change.IsSubmodule {
 			args = append(args, "--submodule=log")
@@ -332,7 +340,7 @@ func (g *ExecGit) trackedDiff(ctx context.Context, path string, change ChangeInf
 			// still expand glob and magic characters in the name.
 			args = append(args, ":(literal)"+p)
 		}
-		return g.runRaw(ctx, path, args...)
+		return g.runDiff(ctx, path, args...)
 	}
 
 	diff, err := diffAgainst("HEAD")
@@ -340,13 +348,13 @@ func (g *ExecGit) trackedDiff(ctx context.Context, path string, change ChangeInf
 		return diff, nil
 	}
 	if _, headErr := g.run(ctx, path, "rev-parse", "--verify", "--quiet", "HEAD"); headErr == nil {
-		return "", err
+		return Diff{}, err
 	}
 	// Before the first commit everything is new relative to the empty tree. Its
 	// ID depends on the repository's hash algorithm; stdin is empty here.
 	emptyTree, treeErr := g.run(ctx, path, "hash-object", "-t", "tree", "--stdin")
 	if treeErr != nil {
-		return "", err
+		return Diff{}, err
 	}
 	return diffAgainst(emptyTree)
 }
@@ -354,27 +362,27 @@ func (g *ExecGit) trackedDiff(ctx context.Context, path string, change ChangeInf
 // untrackedDiff compares a file against /dev/null, because ordinary git diff
 // omits untracked files. Unlike tracked diffs it takes a plain path, not a
 // pathspec.
-func (g *ExecGit) untrackedDiff(ctx context.Context, path, file string) (string, error) {
+func (g *ExecGit) untrackedDiff(ctx context.Context, path, file string) (Diff, error) {
 	// Git cannot compare /dev/null with a directory. Status lists one only for a
 	// nested repository or a symlink to a directory; neither has a diff to show.
 	if info, err := os.Stat(filepath.Join(path, file)); err == nil && info.IsDir() {
-		return "", nil
+		return Diff{}, nil
 	}
 	if file == "-" {
 		file = "./-" // a bare dash means stdin
 	}
-	diff, err := g.runRaw(ctx, path, "diff", "--no-index", "--", "/dev/null", file)
+	diff, err := g.runDiff(ctx, path, "diff", "--no-index", "--", "/dev/null", file)
 	// Exit status 1 means "differences found", but also "could not access", which
 	// prints no diff.
 	var exitErr *exec.ExitError
-	if diff != "" && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
+	if diff.Text != "" && errors.As(err, &exitErr) && exitErr.ExitCode() == 1 {
 		return diff, nil
 	}
 	return diff, err
 }
 
-func (g *ExecGit) GetStagedDiff(ctx context.Context, path string) (string, error) {
-	return g.runRaw(ctx, path, "diff", "--cached")
+func (g *ExecGit) GetStagedDiff(ctx context.Context, path string) (Diff, error) {
+	return g.runDiff(ctx, path, "diff", "--cached")
 }
 
 func (g *ExecGit) GetStashes(ctx context.Context, path string) ([]StashInfo, error) {
@@ -396,8 +404,8 @@ func (g *ExecGit) GetStashes(ctx context.Context, path string) ([]StashInfo, err
 	return stashes, nil
 }
 
-func (g *ExecGit) GetStashDiff(ctx context.Context, path, ref string) (string, error) {
-	return g.runRaw(ctx, path, "stash", "show", "-p", "--", ref)
+func (g *ExecGit) GetStashDiff(ctx context.Context, path, ref string) (Diff, error) {
+	return g.runDiff(ctx, path, "stash", "show", "-p", "--", ref)
 }
 
 func (g *ExecGit) GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error) {

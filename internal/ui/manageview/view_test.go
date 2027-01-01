@@ -276,3 +276,28 @@ func TestParseStashEntries(t *testing.T) {
 		})
 	}
 }
+
+func TestTruncatedDiffEndsWithNotice(t *testing.T) {
+	tests := []struct {
+		name string
+		diff git.Diff
+		want string
+	}{
+		{"lines", git.Diff{StoppedAt: git.DiffLimitLines}, "… diff truncated after 20,000 lines"},
+		{"bytes", git.Diff{StoppedAt: git.DiffLimitBytes}, "… diff truncated after 2 MiB"},
+		{"long lines", git.Diff{LongLines: true}, "… long lines truncated at 4 KiB"},
+		{"both", git.Diff{StoppedAt: git.DiffLimitBytes, LongLines: true}, "… diff truncated after 2 MiB (long lines at 4 KiB)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.diff.Text = "@@ -1 +1 @@\n+last\n"
+			want := "─── 1:1 \n        1 + last\n" + tt.want
+			if got := renderDiff(tt.diff); got != want {
+				t.Errorf("renderDiff() = %q, want %q", got, want)
+			}
+		})
+	}
+	if got, want := renderDiff(git.Diff{Text: "+x\n"}), colorizeDiff("+x\n"); got != want {
+		t.Errorf("complete diff = %q, want %q", got, want)
+	}
+}

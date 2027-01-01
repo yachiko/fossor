@@ -31,7 +31,34 @@ var (
 	diffLineNum   = lipgloss.NewStyle().Foreground(common.ColorMuted)
 	diffCtxStyle  = lipgloss.NewStyle().Foreground(lipgloss.Color("#a0a0a0"))
 	diffFileStyle = lipgloss.NewStyle().Bold(true).Foreground(common.ColorAccent).Underline(true)
+	diffCutStyle  = lipgloss.NewStyle().Bold(true).Foreground(common.ColorYellow)
 )
+
+// renderDiff styles a diff for display. A truncated one ends with a line saying
+// what is missing.
+func renderDiff(d git.Diff) string {
+	if !d.Truncated() {
+		return colorizeDiff(d.Text)
+	}
+	return colorizeDiff(strings.TrimSuffix(d.Text, "\n")) + diffCutStyle.Render(truncationNotice(d))
+}
+
+func truncationNotice(d git.Diff) string {
+	lineLimit := fmt.Sprintf("%d KiB", git.MaxDiffLineBytes>>10)
+	var notice string
+	switch d.StoppedAt {
+	case git.DiffLimitLines:
+		notice = fmt.Sprintf("… diff truncated after %d,%03d lines", git.MaxDiffLines/1000, git.MaxDiffLines%1000)
+	case git.DiffLimitBytes:
+		notice = fmt.Sprintf("… diff truncated after %d MiB", git.MaxDiffBytes>>20)
+	default:
+		return "… long lines truncated at " + lineLimit
+	}
+	if d.LongLines {
+		notice += " (long lines at " + lineLimit + ")"
+	}
+	return notice
+}
 
 // colorizeDiff applies syntax highlighting to raw diff output.
 func colorizeDiff(raw string) string {

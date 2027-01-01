@@ -136,7 +136,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.diffLoaded = true
-		m.diffView.SetContent(colorizeDiff(msg.diff))
+		m.diffView.SetContent(renderDiff(msg.diff))
 		m.diffView.GotoTop()
 		return true, nil
 	case commitsLoadedMsg:
@@ -175,7 +175,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil
 		}
 		m.stashDiffLoaded = true
-		m.stashDiffView.SetContent(colorizeDiff(msg.diff))
+		m.stashDiffView.SetContent(renderDiff(msg.diff))
 		m.stashDiffView.GotoTop()
 		return true, nil
 	case branchesLoadedMsg:
@@ -202,7 +202,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			m.statusMsg = "staged diff: " + msg.err.Error()
 			return true, nil
 		}
-		m.commitDiffView.SetContent(colorizeDiff(msg.diff))
+		m.commitDiffView.SetContent(renderDiff(msg.diff))
 		m.commitDiffView.GotoTop()
 		return true, nil
 	}

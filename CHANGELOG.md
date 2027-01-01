@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The diff panel of the Status tab now shows the content of untracked files, and of files changed before the first commit; both were always empty. A diff that fails shows its error instead of an empty panel.
 - Closing the manage view or quitting now cancels file diffs that are still running instead of leaving their `git diff` processes behind.
 - Diffs in the manage view are shown line by line again. The whole diff was collapsed into one line with `?` in place of every line break.
+- A very large diff can no longer exhaust memory: reading stops after 20,000 lines or 2 MiB, and lines are cut at 4 KiB. A truncated diff ends with a notice.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

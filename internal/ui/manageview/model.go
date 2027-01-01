@@ -152,7 +152,7 @@ type changesLoadedMsg struct {
 
 type diffLoadedMsg struct {
 	path    string
-	diff    string
+	diff    git.Diff
 	err     error
 	session uint64
 	request uint64
@@ -175,7 +175,7 @@ type remoteLoadedMsg struct {
 }
 
 type stashDiffLoadedMsg struct {
-	diff    string
+	diff    git.Diff
 	err     error
 	entry   string
 	session uint64
@@ -184,7 +184,7 @@ type stashDiffLoadedMsg struct {
 }
 
 type stagedDiffLoadedMsg struct {
-	diff    string
+	diff    git.Diff
 	err     error
 	session uint64
 	path    string

@@ -21,12 +21,12 @@ type fakeDiffGit struct {
 	change git.ChangeInfo
 }
 
-func (g *fakeDiffGit) GetFileDiff(ctx context.Context, path string, change git.ChangeInfo) (string, error) {
+func (g *fakeDiffGit) GetFileDiff(ctx context.Context, path string, change git.ChangeInfo) (git.Diff, error) {
 	g.ctx, g.path, g.change = ctx, path, change
 	if err := ctx.Err(); err != nil {
-		return "", fmt.Errorf("git diff: %w", err)
+		return git.Diff{}, fmt.Errorf("git diff: %w", err)
 	}
-	return g.diff, g.err
+	return git.Diff{Text: g.diff}, g.err
 }
 
 type sessionKey struct{}

@@ -92,6 +92,14 @@ Fix the underlying credential issue (SSH key, credential helper, `$GIT_ASKPASS`,
 
 By design, bulk operations cap concurrency at 8 in-flight git processes. On directories with hundreds of repos, this is a deliberate trade-off — higher concurrency hits diminishing returns and saturates file descriptors / network. If a small subset is the bottleneck, filter (`t`) before triggering `P`.
 
+## A Diff Ends With a Truncation Notice
+
+Diff previews in the manage view (changed files, staged changes, stashes) stop after 20,000 lines or 2 MiB, whichever comes first, and lines longer than 4 KiB are cut. The last line of the preview says which limit applied. Only the preview is affected: actions such as commit and stash still cover everything. To read the whole diff, run Git directly:
+
+```bash
+git -C <repo> diff HEAD -- <file>
+```
+
 ## Colors Look Off / Status Column Invisible
 
 Fossor uses `lipgloss` color defaults. On terminals with custom palettes, `Up to date` (green) and `Behind` / `Dirty` (yellow) may render differently. Check that your `$TERM` is set to a 256-color value (`xterm-256color`, `screen-256color`, …):

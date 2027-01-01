@@ -77,7 +77,10 @@ func (r diffRepo) diff(c ChangeInfo) string {
 	if err != nil {
 		r.t.Fatalf("GetFileDiff(%#v): %v", c, err)
 	}
-	return diff
+	if diff.Truncated() {
+		r.t.Errorf("GetFileDiff(%#v) was truncated", c)
+	}
+	return diff.Text
 }
 
 func (r diffRepo) expect(name string, want ...string) string {
@@ -258,16 +261,16 @@ func TestGetFileDiffReportsFailures(t *testing.T) {
 
 	// git diff --no-index also exits with status 1 when it cannot read a path.
 	diff, err := r.g.GetFileDiff(context.Background(), r.dir, ChangeInfo{Staged: '?', Unstaged: '?', DestinationPath: "missing.txt"})
-	if err == nil || !strings.Contains(err.Error(), "missing.txt") || diff != "" {
-		t.Errorf("missing untracked file: diff = %q, err = %v", diff, err)
+	if err == nil || !strings.Contains(err.Error(), "missing.txt") || diff != (Diff{}) {
+		t.Errorf("missing untracked file: diff = %+v, err = %v", diff, err)
 	}
 
 	if err := os.WriteFile(filepath.Join(r.dir, ".git", "index"), []byte("garbage"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	diff, err = r.g.GetFileDiff(context.Background(), r.dir, ChangeInfo{Unstaged: 'M', DestinationPath: "file.txt"})
-	if err == nil || !strings.Contains(err.Error(), "index") || diff != "" {
-		t.Errorf("corrupt index: diff = %q, err = %v", diff, err)
+	if err == nil || !strings.Contains(err.Error(), "index") || diff != (Diff{}) {
+		t.Errorf("corrupt index: diff = %+v, err = %v", diff, err)
 	}
 }
 
