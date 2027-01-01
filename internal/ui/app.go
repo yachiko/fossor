@@ -89,6 +89,7 @@ func NewApp(g git.Git, rootDir string, recursive, noFetch, noAutoRefresh bool, o
 		userUpdateDiscovery: make(map[string]uint64),
 	}
 	a.mainScreen.SetContext(appCtx)
+	a.mainScreen.SetSpinner(s.View())
 	return a
 }
 
@@ -142,6 +143,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if a.discovering {
 			var cmd tea.Cmd
 			a.spinner, cmd = a.spinner.Update(msg)
+			a.mainScreen.SetSpinner(a.spinner.View())
 			return a, cmd
 		}
 
@@ -164,7 +166,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else if !a.noFetch {
 				a.refreshTotal++
 			}
-			a.mainScreen.SetStatus(a.scanStatus())
+			a.mainScreen.SetProgress(a.scanStatus())
 			return a, waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
 		}
 		a.refreshDone++
@@ -185,9 +187,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			a.updateManageVerification(msg.Repo.Path)
 		}
 		if a.localDone {
-			a.mainScreen.SetStatus(a.refreshStatus())
+			a.mainScreen.SetProgress(a.refreshStatus())
 		} else {
-			a.mainScreen.SetStatus(a.scanStatus())
+			a.mainScreen.SetProgress(a.scanStatus())
 		}
 		return a, tea.Batch(waitForDiscovery(msg.Ch, msg.DiscoveryGeneration), saveCmd)
 
@@ -199,7 +201,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.LocalDone && !a.cancelled {
 			a.finishLocalScan()
 			if !a.noFetch {
-				a.mainScreen.SetStatus(a.refreshStatus())
+				a.mainScreen.SetProgress(a.refreshStatus())
 			}
 			return a, tea.Batch(waitForDiscovery(msg.Ch, msg.DiscoveryGeneration), a.saveCacheCmd())
 		}
@@ -401,11 +403,11 @@ func (a *App) discoverySuperseded(path string, generation uint64) bool {
 }
 
 func (a *App) refreshStatus() string {
-	return fmt.Sprintf("%s Refreshing remotes: %d/%d", a.spinner.View(), a.refreshDone, a.refreshTotal)
+	return fmt.Sprintf("Refreshing remotes: %d/%d", a.refreshDone, a.refreshTotal)
 }
 
 func (a *App) scanStatus() string {
-	return fmt.Sprintf("%s Scanning... (%d repos found; refreshing %d/%d)", a.spinner.View(), a.discovered, a.refreshDone, a.refreshTotal)
+	return fmt.Sprintf("Scanning... (%d repos found; refreshing %d/%d)", a.discovered, a.refreshDone, a.refreshTotal)
 }
 
 func (a *App) finishLocalScan() {

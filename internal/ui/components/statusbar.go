@@ -31,10 +31,16 @@ func renderPairs(pairs []string, width int) string {
 	return b.String()
 }
 
+// StyledPrefix is trusted, already styled text drawn in front of the status
+// message. It is not sanitised, so it must never hold repo- or git-supplied text.
+type StyledPrefix string
+
 // StatusBar renders a status bar with help keys and an optional message on a separate line.
-// Each rows entry is a []string of key/description pairs.
+// Each rows entry is a []string of key/description pairs, a string message
+// (sanitised before rendering) or a StyledPrefix for that message.
 func StatusBar(width int, rows ...interface{}) string {
 	var keyLines []string
+	var prefix StyledPrefix
 	var message string
 
 	for _, row := range rows {
@@ -43,13 +49,15 @@ func StatusBar(width int, rows ...interface{}) string {
 			keyLines = append(keyLines, renderPairs(v, width))
 		case string:
 			message = v
+		case StyledPrefix:
+			prefix = v
 		}
 	}
 
 	msgStyle := lipgloss.NewStyle().Foreground(lipgloss.Color("#DBBD70"))
 	var lines []string
 	if message != "" {
-		lines = append(lines, msgStyle.Render(git.Sanitize(message)))
+		lines = append(lines, string(prefix)+msgStyle.Render(git.Sanitize(message)))
 	} else {
 		lines = append(lines, "")
 	}
