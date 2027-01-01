@@ -100,7 +100,7 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 
 ## Stale-Lock Recovery
 
-**Choice**: Auto-remove `.git/*.lock` files older than 5s **and** not held by any live process per `lsof`. Logged to `~/.cache/fossor/debug.log` when `FOSSOR_DEBUG=1`.
+**Choice**: Auto-remove `.git/*.lock` files older than 5s **and** not held by any live process per `lsof`. Logged to the [debug log](../reference/cli.md#debug-log) when `FOSSOR_DEBUG=1`.
 
 - Pros: A crashed git process used to permanently break a repo in the table until the user manually removed the lock. The recovery is conservative — both age and holder checks must pass.
 - Cons: If `lsof` isn't installed, only the mtime check runs (still safe in practice; 5s is well past any normal git operation).

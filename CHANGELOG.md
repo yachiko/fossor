@@ -29,11 +29,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Background remote calls give up on an unresponsive remote sooner: a fetch after 30 seconds and the default-branch query after 15 seconds (both were two minutes), and an HTTP(S) transfer as soon as it stays below 1,000 bytes/s for 10 seconds. `f`, `F`, `p` and `P` still have no time limit.
 - Once background calls to a host have timed out twice without a success in between, the scan skips the fetches still queued for that host and marks their rows `remote error`. Previously 40 repositories on an unreachable host kept a scan running for six minutes.
 - Discovery queues up to 256 results for the UI instead of 32, so status reads no longer pause while the screen takes long to draw.
+- The cache and the debug log are now in the platform's cache directory: `$XDG_CACHE_HOME/fossor` on Linux, if that variable is set, `~/Library/Caches/fossor` on macOS and `%LocalAppData%\fossor` on Windows. Files in `~/.cache/fossor`, the previous location on every platform, are moved there.
+- The cache forgets directories that were not scanned for 180 days, those that no longer exist and were not scanned for 30 days, and the least recently scanned ones beyond 50. Previously it kept the repository paths of every directory ever scanned.
 
 ### Fixed
 - Background fetches name their remote, so the one Fossor groups checkouts by, contacts and records is always the same. It is the remote a plain `git fetch` would pick, including a repository's only remote when that is not called `origin`. `fetch.all` no longer affects background fetches; `f` / `F` still run a plain `git fetch --prune`.
 - Timeout errors name the operation that timed out, such as `fetch from origin timed out after 30s`, instead of a Git option.
 - Git commands always act on the repository shown in the UI. Previously, when Fossor inherited `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` or a similar variable, for example from a Git hook, `git rebase --exec` or a shell that exports them for a bare dotfiles repository, every row was read from that one repository, and stage, commit, reset, stash and branch actions changed it. Fossor now removes these variables from every `git` process and from the program started by `--open-cmd`, and names the ones it ignores on stderr at start-up. Inherited `-c` options (`GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS`) and all other variables still reach Git.
+- Fossor processes running at the same time no longer discard each other's cached rows. Each scanned directory now has its own cache file; an existing `repositories.json` is imported and removed.
+- Starting Fossor with another spelling of a scanned directory, such as a symbolic link to it, shows its cached rows at once instead of an empty table.
+- A cache written by a newer version of Fossor is no longer overwritten.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.

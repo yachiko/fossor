@@ -27,7 +27,7 @@ If a repo *still* stays stuck after a refresh, enable debug logging:
 FOSSOR_DEBUG=1 fossor ~/code
 ```
 
-Recoveries are appended to `~/.cache/fossor/debug.log` with the repo path, lock file, and age at removal. Inspect that file to see what happened.
+Recoveries are appended to the [debug log](cli.md#debug-log), on Linux `~/.cache/fossor/debug.log`, with the repo path, lock file, and age at removal. Inspect that file to see what happened.
 
 ## `fossor: ignoring GIT_DIR … from the environment`
 

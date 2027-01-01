@@ -18,10 +18,10 @@ Discovery does not repeat a fetch made in the last five minutes. To measure fetc
 
 ## Read the Summary
 
-Each line in `~/.cache/fossor/debug.log` has an `event` and the number of its `scan`. Show the summaries of the last scan:
+Each line in the [debug log](../reference/cli.md#debug-log) has an `event` and the number of its `scan`. Show the summaries of the last scan:
 
 ```bash
-log=~/.cache/fossor/debug.log
+log="${XDG_CACHE_HOME:-$HOME/.cache}/fossor/debug.log" # macOS: ~/Library/Caches/fossor/debug.log
 scan=$(grep -o 'scan=[^ ]* event=scan-start' "$log" | tail -n 1 | cut -d ' ' -f 1)
 grep "$scan " "$log" | grep -E 'event=(walk|[a-z]+-summary|scan-end|slowest) '
 ```

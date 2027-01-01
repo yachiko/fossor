@@ -95,7 +95,13 @@ Inside the `git` wrapper, every command is run through `runGitOnce`. On failure,
 
 ## Discovery Cache
 
-Fossor has no configuration file. It stores the last complete, non-cancelled discovery snapshot in `~/.cache/fossor/repositories.json`, keyed by absolute root and recursive mode. The versioned JSON file is private and atomically replaced. Read and write failures are ignored, so the cache never prevents startup or discovery.
+Fossor has no configuration file. It stores the last complete, non-cancelled discovery snapshot of each scan in its [cache directory](../reference/cli.md#cache). Read and write failures are ignored, so the cache never prevents startup or discovery.
+
+Each root and recursive mode has its own versioned JSON file in `scans/`, which is private and atomically replaced. Fossor processes running at the same time therefore need no lock: they never write rows of each other's scans, and if they scan the same root, one complete snapshot replaces another. A file's modification time records its last use, so loading a snapshot doesn't rewrite it.
+
+The key is the root with symbolic links resolved. All spellings of a directory share a snapshot, and a link that is pointed elsewhere doesn't show the rows of its old target. The table still shows paths below the root as given, because that is the path you chose; cached rows are converted to that spelling when loaded, since the scan matches them by path.
+
+The first save of a process also imports the single file of earlier versions and removes [unused snapshots](../reference/cli.md#cache). This runs in the background after the local scan, never before the first rows appear.
 
 Cached rows are hydrated synchronously as stale and become checking as soon as their local status is read: fully actionable, and dimmed until the remote refresh lands. They are replaced progressively. A completed scan replaces the scoped snapshot, removing repositories that no longer exist. Cache contents include resolved common-Git-dir identity so linked worktrees can be grouped immediately, the time the default branch was last confirmed against the remote, and the time and remote of the last successful discovery fetch. The live scan always re-reads local state. It refreshes remote state unless `--no-fetch` is used or that fetch is less than five minutes old.
 

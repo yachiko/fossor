@@ -46,12 +46,38 @@ No flag changes these rules. To list repositories inside another repository, see
 | -------------------- | ------------------------------------------------------------------------------------------------------------------- |
 | `FOSSOR_OPEN_CMD`    | Fallback for `--open-cmd` when the flag is unset. See [open-in-editor how-to](../how-to/open-in-editor.md).         |
 | `FOSSOR_DEBUG`       | When set to `1`, records scan timings and lock recoveries in the [debug log](#debug-log). Other values have no effect. |
+| `XDG_CACHE_HOME`     | On Linux, the absolute path below which Fossor keeps its [cache](#cache). Default: `~/.cache`.                       |
 | `EDITOR`             | Used by `C` (commit via editor) and `B` (interactive rebase) when Fossor suspends the TUI and hands off to `git`.   |
 | `PATH`               | Must contain the `git` binary.                                                                                       |
 
+## Cache
+
+Fossor remembers the rows of each scan, so that the next scan of the same directory shows them at once. They are replaced as the repos are read again. The [debug log](#debug-log) is kept in the same place.
+
+| Platform | Cache directory                                                                 |
+| -------- | ------------------------------------------------------------------------------- |
+| Linux    | `$XDG_CACHE_HOME/fossor`, or `~/.cache/fossor` if that variable is not an absolute path |
+| macOS    | `~/Library/Caches/fossor`                                                       |
+| Windows  | `%LocalAppData%\fossor`                                                         |
+
+- `scans/` holds one file per scanned directory and mode (with or without `--recursive`). It contains what the table shows, the location of each repo's Git directory, and when its remote was last contacted. Only you can read it.
+- Different spellings of a directory, such as a relative path or a symbolic link to it, share one file.
+- Several Fossor processes can use the cache at the same time. If they scan the same directory, the last one to save wins.
+- To clear the cache, quit Fossor and delete the directory. The next start shows no rows until the repos are read, and fetches all of them.
+
+Each time Fossor first saves a scan after starting, it removes the files of:
+
+- directories not scanned for 180 days
+- directories that no longer exist and were not scanned for 30 days; they may be on a drive that is not connected
+- the least recently scanned directories beyond 50
+
+The directory being scanned is never removed. Files written by a newer version of Fossor are neither changed nor removed.
+
+Earlier versions used `~/.cache/fossor` on every platform and kept all scans in `repositories.json`. Fossor moves these files to the cache directory when it starts, and splits and deletes `repositories.json` when it first saves a scan.
+
 ## Debug Log
 
-`FOSSOR_DEBUG=1` appends to `~/.cache/fossor/debug.log`. Only you can read the file. At start-up, a log larger than 5 MiB is renamed to `debug.log.1`, replacing the previous one.
+`FOSSOR_DEBUG=1` appends to `debug.log` in the [cache directory](#cache), on Linux `~/.cache/fossor/debug.log`. Only you can read the file. At start-up, a log larger than 5 MiB is renamed to `debug.log.1`, replacing the previous one.
 
 Each scan adds one line per item, in the form `<time> scan=<id> event=<event> <key>=<value> …`. Lines appear when the local phase ends, when the scan ends and when Fossor quits.
 
