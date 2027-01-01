@@ -91,6 +91,7 @@ type Model struct {
 	verification map[string]VerificationState
 	collapsed    map[string]bool
 	ctx          context.Context
+	bulkBatch    uint64 // identity of the latest bulk operation
 }
 
 type tableRow struct {

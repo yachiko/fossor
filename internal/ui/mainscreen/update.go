@@ -4,7 +4,6 @@ import (
 	"context"
 	"os/exec"
 	"strings"
-	"sync/atomic"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -293,8 +292,8 @@ func (m *Model) switchDefaultAll() tea.Cmd {
 			return common.StatusMsg{Text: "All visible repos already on default branch", AutoClear: true}
 		}
 	}
-	total := int64(len(repos))
-	var counter int64
+	m.bulkBatch++
+	batch, total := m.bulkBatch, len(repos)
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
 	for _, r := range repos {
@@ -303,8 +302,7 @@ func (m *Model) switchDefaultAll() tea.Cmd {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			_, err := g.SwitchBranch(ctx, r.Path, r.DefaultBranch)
-			done := atomic.AddInt64(&counter, 1) == total
-			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "switch", Err: err, Done: done}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "switch", Err: err}
 		})
 	}
 	return tea.Sequence(
@@ -326,8 +324,8 @@ func (m *Model) pullAll() tea.Cmd {
 	if len(repos) == 0 {
 		return nil
 	}
-	total := int64(len(repos))
-	var counter int64
+	m.bulkBatch++
+	batch, total := m.bulkBatch, len(repos)
 	g, ctx, coordinator := m.Git, m.operationContext(), m.Coordinator
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
@@ -345,8 +343,7 @@ func (m *Model) pullAll() tea.Cmd {
 			} else {
 				_, err = g.Pull(ctx, r.Path)
 			}
-			done := atomic.AddInt64(&counter, 1) == total
-			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "pull", Err: err, Done: done}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "pull", Err: err}
 		})
 	}
 	return tea.Sequence(
@@ -368,8 +365,8 @@ func (m *Model) fetchAll() tea.Cmd {
 	if len(repos) == 0 {
 		return nil
 	}
-	total := int64(len(repos))
-	var counter int64
+	m.bulkBatch++
+	batch, total := m.bulkBatch, len(repos)
 	g, ctx, coordinator := m.Git, m.operationContext(), m.Coordinator
 	sem := make(chan struct{}, bulkOpConcurrency)
 	var cmds []tea.Cmd
@@ -386,8 +383,7 @@ func (m *Model) fetchAll() tea.Cmd {
 			} else {
 				err = g.Fetch(ctx, r.Path)
 			}
-			done := atomic.AddInt64(&counter, 1) == total
-			return common.BulkOperationTickMsg{RepoName: r.Name, Path: r.Path, Op: "fetch", Err: err, Done: done}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "fetch", Err: err}
 		})
 	}
 	return tea.Sequence(

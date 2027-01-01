@@ -17,7 +17,7 @@ From the **main screen**:
 - `f` — fetch the selected repo.
 - `F` — fetch **all** repos.
 
-Bulk operations stream status into the bottom status bar (`bulk pull repo-x done`, etc.) and finish with `Bulk pull complete`. Fossor caps concurrency at 8 in-flight git processes — sufficient throughput without exhausting file descriptors or your network's connection budget.
+Bulk operations stream status into the bottom status bar (`pull repo-x done`, or `pull repo-x (error)`) and finish with a summary such as `Bulk pull complete: 12 ok, 2 failed (api, web)`. The summary names up to three failed repos and clears after a few seconds. Fossor caps concurrency at 8 in-flight git processes — sufficient throughput without exhausting file descriptors or your network's connection budget.
 
 ## Switch Everyone to the Default Branch
 
@@ -26,7 +26,7 @@ After landing a merge across a project graph, you often want every checkout back
 - `d` — switch the selected repo to its default branch.
 - `D` — switch **all** repos to their default branches.
 
-Per-repo defaults are detected from `refs/remotes/origin/HEAD`. Repos with uncommitted changes will refuse the switch and the bulk operation will continue past them; check the status messages.
+Per-repo defaults are detected from `refs/remotes/origin/HEAD`. Repos with uncommitted changes will refuse the switch and the bulk operation will continue past them; the final summary counts and names the repos that failed.
 
 ## Skip the Initial Fetch
 

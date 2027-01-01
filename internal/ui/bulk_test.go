@@ -2,12 +2,16 @@ package ui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/yachiko/fossor/internal/git"
 	"github.com/yachiko/fossor/internal/ui/common"
@@ -124,4 +128,95 @@ func TestBulkTickForPrunedRepoSkipsRefresh(t *testing.T) {
 	if a.mainScreen.HasRepo("/alpha") {
 		t.Error("pruned repo is back in the list")
 	}
+}
+
+func tick(batch uint64, total int, op, name string, err error) common.BulkOperationTickMsg {
+	return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: name, Path: "/" + name, Op: op, Err: err}
+}
+
+// assertExactStatus checks the whole message, unlike assertStatus.
+func assertExactStatus(t *testing.T, a *App, want string) {
+	t.Helper()
+	if got := strings.TrimSpace(ansi.Strip(statusLine(t, a))); got != want {
+		t.Errorf("status line = %q, want %q", got, want)
+	}
+}
+
+func TestBulkCompletionIsShownLastInAnyDeliveryOrder(t *testing.T) {
+	g := &bulkGit{fail: map[string]error{"/beta": errors.New("offline")}}
+	a := newBulkApp(t, g, "alpha", "beta", "gamma")
+	ticks := startBulk(t, a, "P")
+	assertExactStatus(t, a, "Pulling visible repos...")
+	if len(ticks) != 3 {
+		t.Fatalf("got %d ticks, want 3", len(ticks))
+	}
+	slices.Reverse(ticks) // the repo that finished last is delivered first
+
+	for i, want := range []string{"pull gamma done", "pull beta (error)"} {
+		if _, ok := send(a, ticks[i]); ok {
+			t.Errorf("tick %d scheduled an auto-clear", i)
+		}
+		assertExactStatus(t, a, want)
+	}
+	clearSummary := mustSchedule(t, a, ticks[2])
+	assertExactStatus(t, a, "Bulk pull complete: 2 ok, 1 failed (beta)")
+	if len(a.bulkBatches) != 0 {
+		t.Errorf("finished batch still tracked: %v", a.bulkBatches)
+	}
+	a.Update(clearSummary)
+	assertExactStatus(t, a, "")
+}
+
+func TestBulkSummaryCounts(t *testing.T) {
+	failure := errors.New("offline")
+	for _, tc := range []struct {
+		name   string
+		ok     []string
+		failed []string
+		want   string
+	}{
+		{"all ok", []string{"a", "b"}, nil, "Bulk fetch complete: 2 ok"},
+		{"mixed", []string{"a", "b"}, []string{"d", "c"}, "Bulk fetch complete: 2 ok, 2 failed (c, d)"},
+		{"all failed", nil, []string{"a", "b", "c"}, "Bulk fetch complete: 0 ok, 3 failed (a, b, c)"},
+		{"many failed", []string{"a"}, []string{"b", "c", "d", "e", "f"}, "Bulk fetch complete: 1 ok, 5 failed (b, c, d, +2 more)"},
+		{"single ok", []string{"a"}, nil, "Bulk fetch complete: 1 ok"},
+		{"single failed", nil, []string{"a"}, "Bulk fetch complete: 0 ok, 1 failed (a)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := newBulkApp(t, &bulkGit{})
+			total := len(tc.ok) + len(tc.failed)
+			for _, name := range tc.failed {
+				a.Update(tick(1, total, "fetch", name, failure))
+			}
+			for _, name := range tc.ok {
+				a.Update(tick(1, total, "fetch", name, nil))
+			}
+			assertExactStatus(t, a, tc.want)
+		})
+	}
+}
+
+func TestInterleavedBulkBatchesCountSeparately(t *testing.T) {
+	g := &bulkGit{}
+	a := newBulkApp(t, g, "alpha", "beta")
+	fetch := startBulk(t, a, "F")
+	g.fail = map[string]error{"/alpha": errors.New("conflict"), "/beta": errors.New("conflict")}
+	pull := startBulk(t, a, "P")
+
+	a.Update(fetch[0])
+	assertExactStatus(t, a, "fetch alpha done")
+	a.Update(pull[0])
+	assertExactStatus(t, a, "pull alpha (error)")
+	clearFetch := mustSchedule(t, a, fetch[1])
+	assertExactStatus(t, a, "Bulk fetch complete: 2 ok")
+	clearPull := mustSchedule(t, a, pull[1])
+	assertExactStatus(t, a, "Bulk pull complete: 0 ok, 2 failed (alpha, beta)")
+	if len(a.bulkBatches) != 0 {
+		t.Errorf("finished batches still tracked: %v", a.bulkBatches)
+	}
+
+	a.Update(clearFetch)
+	assertExactStatus(t, a, "Bulk pull complete: 0 ok, 2 failed (alpha, beta)")
+	a.Update(clearPull)
+	assertExactStatus(t, a, "")
 }
