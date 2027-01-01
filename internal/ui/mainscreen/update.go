@@ -208,7 +208,7 @@ func (m *Model) pullSelected() tea.Cmd {
 			ctx := m.operationContext()
 			readAt := time.Now()
 			updated, _ := g.GetRepoInfo(ctx, repo.Path)
-			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Revision: revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
+			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Err: operationErr, Revision: revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 		},
 	)
 }
@@ -243,7 +243,7 @@ func (m *Model) fetchSelected() tea.Cmd {
 			ctx := m.operationContext()
 			readAt := time.Now()
 			updated, _ := g.GetRepoInfo(ctx, repo.Path)
-			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Revision: revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
+			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Err: operationErr, Revision: revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 		},
 	)
 }

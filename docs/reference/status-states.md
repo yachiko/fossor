@@ -17,7 +17,7 @@ The `Status` column on the main screen summarizes each repo into one of the stat
 | `Error`       | Red     | Discovery failed (e.g. corrupted `.git`, permission denied). Inspect with `FOSSOR_DEBUG=1`.   |
 | `…` (dots)    | Muted   | Discovery is still in progress for this repo.                                                 |
 | `stale`       | Muted   | A row restored from the discovery cache that has not been read yet (usually a fraction of a second). Not counted, filterable or actionable. |
-| `remote error` | Red | Local inspection worked but `git fetch` failed. Pull and fetch remain available; it is not counted or filterable. |
+| `remote error` | Red | Local inspection worked but `git fetch` failed. Select the row to see the reason in the status bar. Pull and fetch remain available; it is not counted or filterable. |
 
 While a repository's discovery fetch is still running, its whole row is dimmed while still showing its live status and status colour: local state (branch, changes, non-default) is current, and only Ahead / Behind may change once the fetch lands. Such rows are counted, filterable and fully actionable, including in the manage view and bulk operations; pull, fetch and push perform their own network round-trip and take priority over the pending discovery fetch.
 
@@ -28,6 +28,16 @@ Acting on a repository during the scan does not leave its row dimmed:
 - When both your pull or fetch and a discovery fetch ran, the later one decides whether the row is a `remote error`.
 
 The scan counts as complete only when no row is waiting for such a follow-up.
+
+## Reason for a `remote error`
+
+While a `remote error` row is selected on the main screen, the message line of the status bar shows why its latest pull or fetch failed, e.g. `api: Could not resolve host: example.org`.
+
+- The reason is the one line of Git's output that explains the failure best. Labels such as `fatal:` are removed, and credentials in URLs are replaced with `***`.
+- A newer failure replaces the reason; a successful pull or fetch removes it together with the state.
+- Operation results and other temporary messages hide the reason until they clear.
+- While a scan is running, its progress comes first and the reason follows on the same line, cut with `…` if the terminal is too narrow for both.
+- After a pull or fetch failed in the manage view, the main screen shows only `remote operation failed (no reason given)`. Press `f` on the main screen to see the reason.
 
 ## Precedence
 

@@ -538,7 +538,7 @@ func (a *App) bulkRefreshCmd(msg common.BulkOperationTickMsg) tea.Cmd {
 	return func() tea.Msg {
 		readAt := time.Now()
 		updated, _ := g.GetRepoInfo(ctx, path)
-		return common.RepoUpdatedMsg{Repo: updated, Verified: verified, RemoteError: remoteError, Revision: msg.Revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
+		return common.RepoUpdatedMsg{Repo: updated, Verified: verified, RemoteError: remoteError, Err: msg.Err, Revision: msg.Revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 	}
 }
 

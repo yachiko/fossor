@@ -300,15 +300,51 @@ func (m *Model) View() string {
 		helpPairs = append(helpPairs, "o", "open")
 	}
 	helpPairs = append(helpPairs, "q", "quit")
-	message := m.statusMsg
-	var prefix components.StyledPrefix
-	if message == "" && m.progressMsg != "" {
-		message = m.progressMsg
-		prefix = components.StyledPrefix(m.spinner + " ")
-	}
+	prefix, message := m.messageLine()
 	b.WriteString(components.StatusBar(m.width, helpPairs, prefix, message))
 
 	return b.String()
+}
+
+// messageLine returns the content of the status bar's message line:
+//
+//  1. A transient message (operation result, bulk summary, "Scan complete")
+//     hides everything else until it is cleared.
+//  2. Otherwise, running discovery work and the selected row's remote error
+//     share the line. Progress comes first, so that truncation cuts the reason
+//     and never the sign that a scan is running; the reason has the line to
+//     itself once the scan is over.
+//
+// The reason is looked up here rather than stored as a message: it then follows
+// the selection and the row's state without any event having to update it.
+func (m *Model) messageLine() (components.StyledPrefix, string) {
+	if m.statusMsg != "" {
+		return "", m.statusMsg
+	}
+	reason := m.selectedRemoteError()
+	if m.progressMsg == "" {
+		return "", reason
+	}
+	message := m.progressMsg
+	if reason != "" {
+		message += " · " + reason
+	}
+	return components.StyledPrefix(m.spinner + " "), message
+}
+
+// selectedRemoteError returns "name: reason" if the selected row is a remote
+// error with a known reason, and "" otherwise.
+func (m *Model) selectedRemoteError() string {
+	repo, ok := m.SelectedRepo()
+	if !ok {
+		return ""
+	}
+	reason := m.RemoteErrorReason(repo.Path)
+	if reason == "" {
+		return ""
+	}
+	// The status bar shows one line only, and a directory name may contain breaks.
+	return git.Sanitize(repo.Name) + ": " + reason
 }
 
 func (m *Model) worktreeMarker(row tableRow) string {

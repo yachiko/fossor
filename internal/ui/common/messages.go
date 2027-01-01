@@ -52,6 +52,7 @@ type RepoUpdatedMsg struct {
 	Repo        git.RepoInfo
 	Verified    bool
 	RemoteError bool
+	Err         error     // failure behind RemoteError; nil if unknown
 	Revision    uint64    // coordinator revision of the remote operation; zero if unknown
 	ReadAt      time.Time // when reading the status started; zero if unknown
 	Source      RepoUpdateSource

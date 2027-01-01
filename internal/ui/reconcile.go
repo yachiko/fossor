@@ -94,7 +94,7 @@ func (a *App) applyRemoteResult(msg common.RepoDiscoveredMsg) tea.Cmd {
 			a.remoteReadAt[path] = time.Now()
 		}
 	}
-	a.applyOutcome(path, outcome, msg.FetchErr != nil)
+	a.applyOutcome(path, outcome, msg.FetchErr != nil, msg.FetchErr)
 	a.syncManageWithRow(path)
 	return nil
 }
@@ -110,10 +110,11 @@ func (a *App) snapshotOvertaken(msg common.RepoDiscoveredMsg) bool {
 	return a.discoverySuperseded(msg.Path, msg.DiscoveryGeneration)
 }
 
-// applyOutcome sets the verification of the row at path, unless the row already
-// reflects a later fetch or pull. Operations on one repository are serialized,
-// so coordinator revisions order them. It reports whether the outcome was used.
-func (a *App) applyOutcome(path string, outcome remoteOutcome, failed bool) bool {
+// applyOutcome sets the verification of the row at path, and err as the reason
+// if the operation failed, unless the row already reflects a later fetch or
+// pull. Operations on one repository are serialized, so coordinator revisions
+// order them. It reports whether the outcome was used.
+func (a *App) applyOutcome(path string, outcome remoteOutcome, failed bool, err error) bool {
 	if current, ok := a.remoteOutcomes[path]; ok {
 		if outcome.revision < current.revision ||
 			outcome.revision == current.revision && current.user && !outcome.user {
@@ -121,11 +122,11 @@ func (a *App) applyOutcome(path string, outcome remoteOutcome, failed bool) bool
 		}
 	}
 	a.remoteOutcomes[path] = outcome
-	state := mainscreen.Verified
 	if failed {
-		state = mainscreen.RemoteError
+		a.mainScreen.SetRemoteError(path, common.RemoteErrorReason(err))
+	} else {
+		a.mainScreen.SetVerification(path, mainscreen.Verified)
 	}
-	a.mainScreen.SetVerification(path, state)
 	return true
 }
 
@@ -152,7 +153,7 @@ func (a *App) handleRepoUpdated(msg common.RepoUpdatedMsg) tea.Cmd {
 		if outcome.revision == 0 {
 			outcome.revision = a.coordinator.Revision(repo.CoordinatorKey())
 		}
-		if a.applyOutcome(path, outcome, msg.RemoteError) {
+		if a.applyOutcome(path, outcome, msg.RemoteError, msg.Err) {
 			finishCmd = a.settle(path)
 		}
 	}
