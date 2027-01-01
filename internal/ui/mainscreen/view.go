@@ -43,9 +43,9 @@ func (m *Model) hasWorktrees() bool {
 	return false
 }
 
-func (m *Model) nameColWidth() int {
+func (m *Model) nameColWidth(worktrees bool) int {
 	fixedWidth := fixedColumnsWidth
-	if m.hasWorktrees() {
+	if worktrees {
 		fixedWidth += colWorktree + 1
 	}
 	w := m.width - fixedWidth
@@ -94,7 +94,9 @@ func (m *Model) View() string {
 		return ""
 	}
 
-	colName := m.nameColWidth()
+	// Looks at every repo, so it is done once per frame rather than per row.
+	worktrees := m.hasWorktrees()
+	colName := m.nameColWidth(worktrees)
 
 	var b strings.Builder
 
@@ -145,7 +147,7 @@ func (m *Model) View() string {
 	}
 
 	var header string
-	if m.hasWorktrees() {
+	if worktrees {
 		header = fmt.Sprintf("  %-*s %-*s %-*s %*s %*s %*s %-*s",
 			colWorktree, "",
 			colName, "Name"+sortIndicator(SortName),
@@ -232,7 +234,7 @@ func (m *Model) View() string {
 			marker = m.worktreeMarker(tableRow)
 		}
 		var rowNoStatus string
-		if m.hasWorktrees() {
+		if worktrees {
 			rowNoStatus = fmt.Sprintf("  %-*s %-*s %-*s %*s %*s %*s ",
 				colWorktree, marker,
 				colName, truncate(name, colName),

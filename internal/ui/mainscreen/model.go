@@ -87,7 +87,8 @@ type Model struct {
 	sortAsc      bool
 	searching    bool
 	searchText   textinput.Model
-	filtered     []int // indices into Repos
+	filtered     []int      // indices into Repos
+	rows         []tableRow // cached visibleRows; nil after a change to the table
 	filterMode   FilterMode
 	width        int
 	height       int
@@ -310,7 +311,16 @@ func (m *Model) visibleIndices() []int {
 	return indices
 }
 
+// visibleRows returns the table as it was last rebuilt. Callers must not modify
+// the result: it is shared until the table changes.
 func (m *Model) visibleRows() []tableRow {
+	if m.rows == nil {
+		m.rows = m.buildRows()
+	}
+	return m.rows
+}
+
+func (m *Model) buildRows() []tableRow {
 	var indices []int
 	if m.filtered != nil {
 		indices = m.filtered
@@ -404,6 +414,7 @@ func (m *Model) refilter() {
 
 // rebuild re-sorts and re-filters Repos, then restores sel.
 func (m *Model) rebuild(sel selection) {
+	m.rows = nil
 	m.sortRepos()
 	defer m.restoreSelection(sel)
 
