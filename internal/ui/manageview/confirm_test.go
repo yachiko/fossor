@@ -188,7 +188,7 @@ func TestConfirmKeepsTargetWhenListReloads(t *testing.T) {
 			m.HandleInternalMsg(changesLoadedMsg{path: "/repo", changes: []git.ChangeInfo{
 				{Staged: '?', Unstaged: 'M', DestinationPath: "another.go"}, untrackedChange,
 			}})
-			m.HandleInternalMsg(branchesLoadedMsg{path: "/repo", branches: []git.BranchInfo{{Name: "a"}, {Name: "b"}}})
+			m.HandleInternalMsg(branchesLoadedMsg{path: "/repo", branches: []git.BranchInfo{{Name: "a"}, {Name: "b"}, {Name: "feature"}}})
 
 			if view := m.View(); !strings.Contains(view, tc.prompt) {
 				t.Fatalf("prompt changed after the reload:\n%s", view)

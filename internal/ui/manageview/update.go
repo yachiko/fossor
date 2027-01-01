@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os/exec"
+	"slices"
 	"strings"
 
 	tea "github.com/charmbracelet/bubbletea"
@@ -185,11 +186,8 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			m.branches = nil
 			return true, nil
 		}
-		m.branches = msg.branches
+		m.setBranches(msg.branches)
 		m.branchesLoaded = true
-		if m.branchCursor >= len(m.branches) {
-			m.branchCursor = max(0, len(m.branches)-1)
-		}
 		return true, nil
 	case stagedDiffLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stagedDiffRequest) {
@@ -482,8 +480,11 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 			if m.branchInputAction == "create" {
 				cmd = gitRefCmd(m.Repo.Path, []string{"branch"}, name)
 				action = "create branch " + name
-			} else if m.branchInputAction == "rename" && len(m.branches) > 0 {
-				old := m.branches[m.branchCursor].Name
+			} else if m.branchInputAction == "rename" {
+				old := m.branchInputTarget
+				if m.branchGone(old, "rename") {
+					return nil
+				}
 				// `--` separator: both old and new names are user-typed.
 				cmd = git.Command(m.Repo.Path, "branch", "-m", "--", old, name)
 				action = "rename " + old + " → " + name
@@ -525,7 +526,8 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		if len(m.branches) > 0 {
 			m.branchInputMode = true
 			m.branchInputAction = "rename"
-			m.branchInput.Placeholder = "New name for " + git.Sanitize(m.branches[m.branchCursor].Name) + "..."
+			m.branchInputTarget = m.branches[m.branchCursor].Name
+			m.branchInput.Placeholder = "New name for " + git.Sanitize(m.branchInputTarget) + "..."
 			m.branchInput.SetValue("")
 			m.branchInput.Focus()
 			return m.branchInput.Cursor.BlinkCmd()
@@ -542,12 +544,42 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 		if len(m.branches) > 0 && !m.branches[m.branchCursor].IsCurrent {
 			name := m.branches[m.branchCursor].Name
 			return m.askConfirm(confirmation{verb: "Force-delete branch", target: name, accept: func(m *Model) tea.Cmd {
+				if m.branchGone(name, "force delete") {
+					return nil
+				}
 				cmd := gitRefCmd(m.Repo.Path, []string{"branch", "-D"}, name)
 				return m.start("force delete "+name, editBranchRun, cmd)
 			}})
 		}
 	}
 	return nil
+}
+
+// setBranches replaces the list. The selection stays on its branch when the
+// order changed: branches are sorted by date, so any commit can move them.
+func (m *Model) setBranches(branches []git.BranchInfo) {
+	if m.branchCursor < len(m.branches) {
+		selected := m.branches[m.branchCursor].Name
+		if i := branchIndex(branches, selected); i >= 0 {
+			m.branchCursor = i
+		}
+	}
+	m.branches = branches
+	m.branchCursor = max(0, min(m.branchCursor, len(branches)-1))
+}
+
+func branchIndex(branches []git.BranchInfo, name string) int {
+	return slices.IndexFunc(branches, func(b git.BranchInfo) bool { return b.Name == name })
+}
+
+// branchGone reports whether the branch an input or prompt was opened for has
+// disappeared since, and says so. Without a list, Git has to find out.
+func (m *Model) branchGone(name, action string) bool {
+	if m.branchesErr != nil || branchIndex(m.branches, name) >= 0 {
+		return false
+	}
+	m.statusMsg = "branch " + name + " no longer exists: " + action + " cancelled"
+	return true
 }
 
 func (m *Model) moveBranchCursor(delta int) {
