@@ -61,7 +61,7 @@ Each local worker calls `Git.GetRepoInfo`, which runs:
 
 Unless `--no-fetch` is used, each local result then goes to a scheduler, which queues the network work for the fetch workers. Linked worktrees of one repository share their refs, so network commands are shared too:
 
-- `git fetch --prune` runs once per repository and remote, in the first checkout to arrive whose branch tracks that remote (`origin` when it has no upstream)
+- `git remote get-url <remote>` and `git fetch --prune -- <remote>` run once per repository and remote, in the first checkout to arrive whose branch tracks that remote (`origin` when it has no upstream, `.` when it tracks a local branch)
 - `git ls-remote --symref origin HEAD` runs at most once per repository, and only when the checkout that would run it has not had its default branch confirmed against the remote in the last 24 hours
 
 Nothing is queued for a repository and remote that discovery already fetched within the last five minutes ([rationale](design-choices.md#recent-fetches-are-not-repeated)). The first checkout to arrive decides this from its record in the [discovery cache](#discovery-cache): a successful fetch of the same remote, less than five minutes old. Its siblings follow that decision, whatever their own records say. Their rows become verified without a network call or a second status read; only a checkout whose first read failed is read again.

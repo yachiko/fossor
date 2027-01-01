@@ -14,6 +14,9 @@ import (
 type discoveryTestGit struct {
 	mu                 sync.Mutex
 	fetched            []string
+	fetchedRemotes     []string                                  // parallel to fetched
+	remoteURL          func(path, remote string) (string, error) // nil: every remote exists, without a host
+	upstreamRemote     string
 	fetchErr           map[string]error
 	infoErr            map[string]error
 	infoHook           func(string)
@@ -75,9 +78,22 @@ func (g *discoveryTestGit) GetBranches(context.Context, string, string) ([]Branc
 func (g *discoveryTestGit) GetLog(context.Context, string, int) ([]CommitInfo, error) {
 	return nil, nil
 }
-func (g *discoveryTestGit) Fetch(_ context.Context, path string) error {
+func (g *discoveryTestGit) Fetch(context.Context, string) error {
+	return errors.New("background fetches must name their remote")
+}
+func (g *discoveryTestGit) RemoteURL(_ context.Context, path, remote string) (string, error) {
+	if g.remoteURL == nil {
+		return "", nil
+	}
+	return g.remoteURL(path, remote)
+}
+func (g *discoveryTestGit) UpstreamRemote(context.Context, string, string) (string, error) {
+	return g.upstreamRemote, nil
+}
+func (g *discoveryTestGit) FetchRemote(_ context.Context, path, remote string) error {
 	g.mu.Lock()
 	g.fetched = append(g.fetched, path)
+	g.fetchedRemotes = append(g.fetchedRemotes, remote)
 	hook := g.fetchHook
 	err := g.fetchErr[path]
 	g.mu.Unlock()

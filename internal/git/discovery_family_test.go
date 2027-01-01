@@ -50,8 +50,8 @@ func (g *familyTestGit) GetRepoInfo(ctx context.Context, path string) (RepoInfo,
 	return info, err
 }
 
-func (g *familyTestGit) Fetch(ctx context.Context, path string) error {
-	err := g.discoveryTestGit.Fetch(ctx, path)
+func (g *familyTestGit) FetchRemote(ctx context.Context, path, remote string) error {
+	err := g.discoveryTestGit.FetchRemote(ctx, path, remote)
 	if g.fetchFn != nil {
 		err = g.fetchFn(ctx, path)
 	}
@@ -276,8 +276,12 @@ func TestDiscoverFetchesOncePerRemoteOfFamily(t *testing.T) {
 	}), nil)
 
 	remotes := make(map[string]int)
-	for _, path := range g.fetched {
-		remotes[RepoInfo{Upstream: g.upstreams[path]}.fetchRemote()]++
+	for i, path := range g.fetched {
+		remote := g.fetchedRemotes[i]
+		remotes[remote]++
+		if want := (RepoInfo{Upstream: g.upstreams[path]}).fetchRemote(); remote != want {
+			t.Errorf("%s (upstream %q): fetched %q, want %q", path, g.upstreams[path], remote, want)
+		}
 	}
 	if len(g.fetched) != 2 || remotes["origin"] != 1 || remotes["fork"] != 1 {
 		t.Errorf("fetches by remote = %v, want one each for origin and fork", remotes)

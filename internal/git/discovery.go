@@ -159,8 +159,8 @@ type refreshJob struct {
 	confirmation *defaultBranchConfirmation // set for leaders only
 }
 
-// familyKey identifies checkouts that one fetch can serve: they share refs, and a
-// bare `git fetch` in any of them contacts the same remote.
+// familyKey identifies checkouts that one fetch can serve: they share refs and
+// track the same remote, which the fetch names.
 type familyKey struct {
 	coordinator string
 	remote      string
@@ -374,8 +374,12 @@ func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *Opera
 	outcome := &familyOutcome{}
 	var startedAt time.Time
 	fetch := func(ctx context.Context) error {
+		target, err := resolveRemote(ctx, g, leader)
+		if err != nil {
+			return nil // without the remote there is nothing to fetch
+		}
 		startedAt = time.Now()
-		return BackgroundFetch(ctx, g, leader.Path)
+		return boundedFetch(ctx, g, leader.Path, target)
 	}
 	if coordinator != nil {
 		var ran bool
@@ -436,14 +440,6 @@ func refreshMember(ctx context.Context, local RepoInfo, g Git, outcome *familyOu
 	}
 	result.Repo = info
 	return result
-}
-
-// BackgroundFetch fetches on behalf of discovery or auto-refresh, bounded by
-// BackgroundRemoteTimeout. The timeout starts only once the fetch may run.
-func BackgroundFetch(ctx context.Context, g Git, path string) error {
-	ctx, cancel := context.WithTimeout(ctx, BackgroundRemoteTimeout)
-	defer cancel()
-	return g.Fetch(ctx, path)
 }
 
 func sendDiscovery(ctx context.Context, ch chan<- DiscoveryResult, result DiscoveryResult) bool {

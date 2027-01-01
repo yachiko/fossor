@@ -30,7 +30,15 @@ type Git interface {
 	GetStashDiff(ctx context.Context, path, ref string) (string, error)
 	GetBranches(ctx context.Context, path, defaultBranch string) ([]BranchInfo, error)
 	GetLog(ctx context.Context, path string, n int) ([]CommitInfo, error)
+	// Fetch is the user's fetch: a bare `git fetch`, so Git picks the remote.
 	Fetch(ctx context.Context, path string) error
+	// FetchRemote fetches one configured remote in the background.
+	FetchRemote(ctx context.Context, path, remote string) error
+	// RemoteURL returns the URL Git contacts for remote, or ErrNoSuchRemote.
+	RemoteURL(ctx context.Context, path, remote string) (string, error)
+	// UpstreamRemote names the remote configured for branch: "." if it tracks a
+	// local branch, empty if it tracks nothing.
+	UpstreamRemote(ctx context.Context, path, branch string) (string, error)
 	Pull(ctx context.Context, path string) (string, error)
 	Push(ctx context.Context, path string) (string, error)
 	RunCommand(ctx context.Context, path string, args ...string) (string, error)
@@ -747,6 +755,33 @@ func (g *ExecGit) GetLog(ctx context.Context, path string, n int) ([]CommitInfo,
 func (g *ExecGit) Fetch(ctx context.Context, path string) error {
 	_, err := g.run(ctx, path, "fetch", "--prune")
 	return err
+}
+
+func (g *ExecGit) FetchRemote(ctx context.Context, path, remote string) error {
+	// Remote names come from the repository's config; -- keeps them from being options.
+	_, err := g.run(ctx, path, "fetch", "--prune", "--", remote)
+	return err
+}
+
+// ErrNoSuchRemote reports a remote name that the repository does not configure.
+var ErrNoSuchRemote = errors.New("no such remote")
+
+// RemoteURL applies url.<base>.insteadOf, so the URL names the host contacted.
+func (g *ExecGit) RemoteURL(ctx context.Context, path, remote string) (string, error) {
+	out, err := g.run(ctx, path, "remote", "get-url", "--", remote)
+	if err != nil {
+		// Git before 2.30 has no distinct exit status, only the message.
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 2 || strings.Contains(err.Error(), "No such remote") {
+			return "", fmt.Errorf("%w: %w", ErrNoSuchRemote, err)
+		}
+		return "", err
+	}
+	return out, nil
+}
+
+func (g *ExecGit) UpstreamRemote(ctx context.Context, path, branch string) (string, error) {
+	return g.run(ctx, path, "for-each-ref", "--format=%(upstream:remotename)", "refs/heads/"+branch)
 }
 
 func (g *ExecGit) Pull(ctx context.Context, path string) (string, error) {
