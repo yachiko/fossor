@@ -73,10 +73,11 @@ type Model struct {
 	changesErr error
 	diffErr    error
 
-	// Status tab: last action
+	// Last finished action
 	lastAction string
 	lastOutput string
 	lastErr    error
+	resultTab  int // tab that shows it besides Status
 	stashErr   error
 
 	// Commit mode

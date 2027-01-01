@@ -41,15 +41,12 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if msg.session != m.sessionID {
 			return true, nil
 		}
-		m.lastAction = msg.action
-		m.lastErr = msg.err
+		m.showResult(msg.action, "", msg.err)
 		if msg.err != nil {
-			m.lastOutput = msg.err.Error()
 			if msg.action == "pull" || msg.action == "fetch" {
 				m.remoteErrorAfterRefresh = true
 			}
 		} else {
-			m.lastOutput = ""
 			if msg.action == "pull" || msg.action == "fetch" {
 				m.verifyAfterRefresh = true
 			}
@@ -291,6 +288,7 @@ func (m *Model) updateNormal(msg tea.Msg) tea.Cmd {
 
 func (m *Model) switchTab(tab int) tea.Cmd {
 	m.activeTab = tab
+	m.resultTab = TabStatus
 	switch tab {
 	case TabHistory:
 		if !m.commitsLoaded {

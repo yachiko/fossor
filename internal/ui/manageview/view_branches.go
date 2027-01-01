@@ -41,10 +41,14 @@ func (m *Model) viewBranches() string {
 
 	// Rows
 	// Extra chrome: top sep(1) + table header(1) + bottom sep(1)
-	tableHeight := m.contentHeight(3*sepLines + 1) // +1 for table header
+	chrome := 3*sepLines + 1 // +1 for table header
+	tableHeight := m.contentHeight(chrome)
 	if m.branchInputMode || m.mode == modeConfirm {
 		tableHeight--
+		chrome++
 	}
+	result := m.tabResult(chrome)
+	tableHeight -= strings.Count(result, "\n")
 	if tableHeight < 1 {
 		tableHeight = 1
 	}
@@ -129,6 +133,7 @@ func (m *Model) viewBranches() string {
 	}
 
 	b.WriteString(sep + "\n")
+	b.WriteString(result)
 
 	// Branch input
 	if m.branchInputMode {

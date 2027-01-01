@@ -13,9 +13,13 @@ import (
 // viewStash renders the Stash tab (entry list + stash diff).
 func (m *Model) viewStash() string {
 	height := m.contentHeight(2 * sepLines) // top + bottom separators
+	chrome := 2 * sepLines
 	if m.mode == modeConfirm {
 		height--
+		chrome++
 	}
+	result := m.tabResult(chrome)
+	height -= strings.Count(result, "\n")
 
 	listWidth := m.width / 3
 	if listWidth < 30 {
@@ -80,7 +84,7 @@ func (m *Model) viewStash() string {
 
 	content := renderTwoColumns(entryList.String(), diffPanel.String(), listWidth, diffWidth, height) + "\n"
 
-	return m.renderWithChrome(content, []string{
+	return m.renderWithChrome(content, result, []string{
 		"↑↓", "entries", "pgup/dn", "diff", "p", "pop", "d", "drop", "tab", "switch", "esc", "back", "q", "quit",
 	})
 }

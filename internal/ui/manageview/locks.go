@@ -99,14 +99,12 @@ func (m *Model) removeLocks(locks []git.LockFile) tea.Cmd {
 }
 
 func (m *Model) handleLocksRemoved(msg locksRemovedMsg) tea.Cmd {
-	m.lastAction = "remove locks"
-	m.lastOutput, m.lastErr = "", nil
 	summary, complete := lockSummary(msg.results)
-	if complete {
-		m.lastOutput = summary
-	} else {
-		m.lastErr = errors.New(summary)
+	var err error
+	if !complete {
+		err = errors.New(summary)
 	}
+	m.showResult("remove locks", summary, err)
 	return m.refreshAfterAction()
 }
 

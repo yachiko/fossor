@@ -1,10 +1,16 @@
 package manageview
 
-import "github.com/yachiko/fossor/internal/git"
+import (
+	"strings"
+
+	"github.com/yachiko/fossor/internal/git"
+)
 
 // viewHistory renders the History tab (scrollable commit log).
 func (m *Model) viewHistory() string {
 	height := m.contentHeight(2 * sepLines) // top + bottom separators
+	result := m.tabResult(2 * sepLines)
+	height -= strings.Count(result, "\n")
 
 	m.commitsView.Width = m.width - 4
 	m.commitsView.Height = height
@@ -18,7 +24,7 @@ func (m *Model) viewHistory() string {
 		content = m.commitsView.View() + "\n"
 	}
 
-	return m.renderWithChrome(content, []string{
+	return m.renderWithChrome(content, result, []string{
 		"↑↓", "scroll", "tab", "switch", "esc", "back", "q", "quit",
 	})
 }
