@@ -43,8 +43,10 @@ func (c *OperationCoordinator) Acquire(ctx context.Context, key string, high boo
 		}
 		if !s.running {
 			if !high && (s.highWaiting > 0 || (queuedLow && s.highGeneration != lowGeneration)) {
+				// Read under the lock: another operation may advance it at once.
+				revision = s.revision
 				c.mu.Unlock()
-				return s.revision, false, nil, nil
+				return revision, false, nil, nil
 			}
 			if queuedHigh {
 				s.highWaiting--
