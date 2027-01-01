@@ -54,7 +54,7 @@ func TestSingleFileIsImportedOnce(t *testing.T) {
 	}
 	SaveDiscoveryCache("/a", false, NextDiscoveryCacheSeq(), []RepoInfo{{Path: "/a/one", Branch: "new"}})
 	expectMissing(t, path)
-	if info, err := os.Stat(newScanKey("/b", false).path(CacheDir)); err != nil || !info.ModTime().Equal(used) {
+	if info, err := os.Stat(snapshotPath("/b")); err != nil || !info.ModTime().Equal(used) {
 		t.Errorf("imported snapshot = %v, %v; want the single file's time %v", info, err, used)
 	}
 	for root, want := range map[string]string{"/a": "new", "/b": "imported", "/c": "imported"} {
@@ -64,7 +64,7 @@ func TestSingleFileIsImportedOnce(t *testing.T) {
 	}
 
 	// A removed snapshot stays removed.
-	if err := os.Remove(newScanKey("/b", false).path(CacheDir)); err != nil {
+	if err := os.Remove(snapshotPath("/b")); err != nil {
 		t.Fatal(err)
 	}
 	importSingleFile(CacheDir)

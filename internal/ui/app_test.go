@@ -12,6 +12,7 @@ import (
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/yachiko/fossor/internal/git"
+	"github.com/yachiko/fossor/internal/gittest"
 	"github.com/yachiko/fossor/internal/ui/common"
 	"github.com/yachiko/fossor/internal/ui/mainscreen"
 	"github.com/yachiko/fossor/internal/ui/manageview"
@@ -185,6 +186,65 @@ func TestQuitFlushesCacheOnlyAfterLocalDone(t *testing.T) {
 	if got := git.LoadDiscoveryCache("/repos", false); len(got) != 1 {
 		t.Fatalf("quit cache = %#v, want pending refresh flushed", got)
 	}
+}
+
+// Rows cached under one spelling of the root must be the rows that a scan of
+// another spelling updates: nothing is listed twice, and nothing is pruned.
+func TestCachedRowsMatchScanOfOtherSpelling(t *testing.T) {
+	useTempCache(t)
+	parent := t.TempDir()
+	real, link := filepath.Join(parent, "real"), filepath.Join(parent, "link")
+	for _, name := range []string{"one", "two"} {
+		dir := filepath.Join(real, name)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		gittest.Init(t, dir)
+	}
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+
+	// scan runs the app until discovery ends and checks the rows after every step.
+	scan := func(root string, cached int) {
+		t.Helper()
+		a := NewApp(git.NewExecGit(), root, false, true, true, "")
+		t.Cleanup(a.cancelApp)
+		next := a.startDiscovery()
+		if got := len(a.mainScreen.Repos); got != cached {
+			t.Errorf("%s: %d rows before the scan, want %d", root, got, cached)
+		}
+		for {
+			msg := next()
+			complete, ok := msg.(common.DiscoveryCompleteMsg)
+			if ok && complete.Complete {
+				break
+			}
+			switch msg := msg.(type) {
+			case common.RepoDiscoveredMsg:
+				next = waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
+			case common.DiscoveryCompleteMsg:
+				next = waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
+			}
+			a.Update(msg)
+			a.cacheDirty = a.localDone // Update returned the save that flushCache makes below
+			if got := len(a.mainScreen.Repos); cached > 0 && got != cached {
+				t.Errorf("%s: %d rows during the scan, want %d", root, got, cached)
+			}
+		}
+		for _, repo := range a.mainScreen.Repos {
+			if filepath.Dir(repo.Path) != root {
+				t.Errorf("%s: row %s, want it below the root as given", root, repo.Path)
+			}
+		}
+		if got := len(a.mainScreen.Repos); got != 2 {
+			t.Errorf("%s: %d rows after the scan, want 2", root, got)
+		}
+		a.flushCache()
+	}
+	scan(real, 0)
+	scan(link, 2)
+	scan(real, 2)
 }
 
 // useTempCache returns the directory that the first save creates.

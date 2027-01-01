@@ -17,6 +17,12 @@ func useTempCache(t testing.TB) {
 	t.Cleanup(func() { CacheDir = old })
 }
 
+// snapshotPath is the file that holds the non-recursive scan of root.
+func snapshotPath(root string) string {
+	key, _ := newScanKey(root, false)
+	return key.path(CacheDir)
+}
+
 func TestDiscoveryCacheReplacesScopeAtomically(t *testing.T) {
 	useTempCache(t)
 
@@ -30,20 +36,20 @@ func TestDiscoveryCacheReplacesScopeAtomically(t *testing.T) {
 	if got := LoadDiscoveryCache(root, true); got != nil {
 		t.Fatalf("recursive scope returned %#v, want nil", got)
 	}
-	path := newScanKey(root, false).path(CacheDir)
+	path := snapshotPath(root)
 	expectMode(t, path, 0600)
 	expectMode(t, filepath.Dir(path), 0700)
 }
 
 func TestDiscoveryCacheReplacesInvalidData(t *testing.T) {
 	useTempCache(t)
-	path := newScanKey("/repos", false).path(CacheDir)
+	path := snapshotPath("/repos")
 	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), []RepoInfo{{Path: "/repos/one"}})
 	valid, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	otherKey := strings.Replace(string(valid), `"/repos"`, `"/other"`, 1)
+	otherKey := strings.Replace(string(valid), `"root":`, `"root":"/other","was":`, 1)
 	for _, content := range []string{"", "not json", "[]", string(valid[:len(valid)/2]), `{"version":"x"}`, `{"version":2,"repos":[]}`, otherKey} {
 		writeTestFile(t, path, content)
 		if got := LoadDiscoveryCache("/repos", false); got != nil {
@@ -56,7 +62,7 @@ func TestDiscoveryCacheReplacesInvalidData(t *testing.T) {
 
 func TestDiscoveryCacheKeepsNewerVersions(t *testing.T) {
 	useTempCache(t)
-	snapshot, single := newScanKey("/repos", false).path(CacheDir), filepath.Join(CacheDir, singleFileName)
+	snapshot, single := snapshotPath("/repos"), filepath.Join(CacheDir, singleFileName)
 	const newerSnapshot = `{"version":4,"root":"/repos","repos":"unknown"}`
 	const newerSingle = `{"version":3,"entries":{}}`
 	writeTestFile(t, snapshot, newerSnapshot)
@@ -141,5 +147,42 @@ func TestDiscoveryCacheDropsStaleSnapshot(t *testing.T) {
 	SaveDiscoveryCache(root, true, older, []RepoInfo{{Name: "old", Path: "/repos/old"}})
 	if got := LoadDiscoveryCache(root, true); len(got) != 1 {
 		t.Fatalf("recursive scope = %#v, want its own snapshot", got)
+	}
+}
+
+func TestSpellingsOfOneRootShareSnapshot(t *testing.T) {
+	useTempCache(t)
+	parent := t.TempDir()
+	real, link := filepath.Join(parent, "real"), filepath.Join(parent, "link")
+	makeDirs(t, real, "sub/.git")
+	if err := os.Symlink(real, link); err != nil {
+		t.Skip(err)
+	}
+	outside := filepath.Join(parent, "really", "other")
+	SaveDiscoveryCache(link, false, NextDiscoveryCacheSeq(), []RepoInfo{
+		{Path: link, Name: "link"}, {Path: filepath.Join(link, "sub"), Name: "sub"}, {Path: outside, Name: "other"},
+	})
+
+	t.Chdir(real)
+	for given, want := range map[string]string{
+		link: link, real: real, ".": real, "sub/..": real,
+		real + string(filepath.Separator): real, link + string(filepath.Separator): link,
+	} {
+		got := LoadDiscoveryCache(given, false)
+		if len(got) != 3 || got[0].Path != want || got[0].Name != filepath.Base(want) ||
+			got[1].Path != filepath.Join(want, "sub") || got[1].Name != "sub" || got[2].Path != outside {
+			t.Errorf("rows for %q = %+v, want them below %s", given, got, want)
+		}
+	}
+	if entries, err := os.ReadDir(filepath.Join(CacheDir, scansDirName)); err != nil || len(entries) != 1 {
+		t.Errorf("snapshots = %v, %v; want one", entries, err)
+	}
+
+	// The link's new target is another directory with rows of its own.
+	if err := errors.Join(os.Remove(link), os.Mkdir(filepath.Join(parent, "new"), 0755), os.Symlink(filepath.Join(parent, "new"), link)); err != nil {
+		t.Fatal(err)
+	}
+	if got := LoadDiscoveryCache(link, false); got != nil {
+		t.Errorf("rows after retargeting the link = %+v, want none", got)
 	}
 }

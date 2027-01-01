@@ -49,11 +49,14 @@ func readSingleFile(path string) (singleFile, bool) {
 
 // loadSingleFile returns the rows that an earlier version saved for key. They are
 // needed only on the first start after an upgrade: the first save imports them.
-func loadSingleFile(dir string, key scanKey) []RepoInfo {
+// Roots are compared as written, because resolving all of them would delay start-up.
+func loadSingleFile(dir string, key scanKey, spelled string) []RepoInfo {
 	file, _ := readSingleFile(filepath.Join(dir, singleFileName))
-	for _, entry := range file.Entries {
-		if newScanKey(entry.RootDir, entry.Recursive) == key {
-			return entry.Repos
+	for _, root := range []string{spelled, key.root} {
+		for _, entry := range file.Entries {
+			if entry.RootDir == root && entry.Recursive == key.recursive {
+				return respell(entry.Repos, root, spelled)
+			}
 		}
 	}
 	return nil
@@ -71,8 +74,8 @@ func importSingleFile(dir string) {
 	}
 	file, _ := readSingleFile(path) // without entries if damaged or obsolete
 	for _, entry := range file.Entries {
-		key := newScanKey(entry.RootDir, entry.Recursive)
-		err := writeSnapshot(key.path(dir), key, entry.Repos, info.ModTime(), publishNew)
+		key, spelled := newScanKey(entry.RootDir, entry.Recursive)
+		err := writeSnapshot(key.path(dir), key, spelled, entry.Repos, info.ModTime(), publishNew)
 		if err != nil && !errors.Is(err, fs.ErrExist) {
 			return
 		}
