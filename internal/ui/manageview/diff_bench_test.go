@@ -8,6 +8,8 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 	"github.com/muesli/termenv"
+
+	"github.com/yachiko/fossor/internal/git"
 )
 
 // syntheticDiff returns a one-file diff with n changed or context lines.
@@ -49,5 +51,16 @@ func BenchmarkColorizeDiff(b *testing.B) {
 			}
 			b.ReportMetric(float64(len(content)), "content-bytes")
 		})
+	}
+}
+
+// BenchmarkApplyDiff measures what Update does with the largest loaded diff.
+func BenchmarkApplyDiff(b *testing.B) {
+	m := New(nil, git.RepoInfo{Path: "/repo"}, true)
+	m.changes = []git.ChangeInfo{{DestinationPath: "go.sum"}}
+	msg := diffLoadedMsg{path: "go.sum", content: diffContent(git.Diff{Text: syntheticDiff(git.MaxDiffLines)})}
+	b.ReportAllocs()
+	for b.Loop() {
+		m.HandleInternalMsg(msg)
 	}
 }

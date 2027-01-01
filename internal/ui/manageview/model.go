@@ -152,7 +152,7 @@ type changesLoadedMsg struct {
 
 type diffLoadedMsg struct {
 	path    string
-	diff    git.Diff
+	content viewport.Model // see diffContent
 	err     error
 	session uint64
 	request uint64
@@ -175,7 +175,7 @@ type remoteLoadedMsg struct {
 }
 
 type stashDiffLoadedMsg struct {
-	diff    git.Diff
+	content viewport.Model // see diffContent
 	err     error
 	entry   string
 	session uint64
@@ -184,7 +184,7 @@ type stashDiffLoadedMsg struct {
 }
 
 type stagedDiffLoadedMsg struct {
-	diff    git.Diff
+	content viewport.Model // see diffContent
 	err     error
 	session uint64
 	path    string
@@ -299,7 +299,7 @@ func (m *Model) loadDiff(change git.ChangeInfo) tea.Cmd {
 	request, session := m.diffRequest, m.sessionID
 	return func() tea.Msg {
 		diff, err := g.GetFileDiff(ctx, repoPath, change)
-		return diffLoadedMsg{path: change.DestinationPath, diff: diff, err: err, session: session, request: request}
+		return diffLoadedMsg{path: change.DestinationPath, content: diffContent(diff), err: err, session: session, request: request}
 	}
 }
 
@@ -335,7 +335,7 @@ func (m *Model) loadStashDiff(index int) tea.Cmd {
 	request, session := m.stashDiffRequest, m.sessionID
 	return func() tea.Msg {
 		diff, err := m.Git.GetStashDiff(m.ctx, repoPath, entry.Ref)
-		return stashDiffLoadedMsg{diff: diff, err: err, entry: entry.Ref, session: session, path: repoPath, request: request}
+		return stashDiffLoadedMsg{content: diffContent(diff), err: err, entry: entry.Ref, session: session, path: repoPath, request: request}
 	}
 }
 
@@ -355,7 +355,7 @@ func (m *Model) loadStagedDiff() tea.Cmd {
 	request, session := m.stagedDiffRequest, m.sessionID
 	return func() tea.Msg {
 		diff, err := m.Git.GetStagedDiff(m.ctx, repoPath)
-		return stagedDiffLoadedMsg{diff: diff, err: err, session: session, path: repoPath, request: request}
+		return stagedDiffLoadedMsg{content: diffContent(diff), err: err, session: session, path: repoPath, request: request}
 	}
 }
 

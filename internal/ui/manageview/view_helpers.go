@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charmbracelet/bubbles/viewport"
 	"github.com/charmbracelet/lipgloss"
 
 	"github.com/yachiko/fossor/internal/git"
@@ -33,6 +34,22 @@ var (
 	diffFileStyle = lipgloss.NewStyle().Bold(true).Foreground(common.ColorAccent).Underline(true)
 	diffCutStyle  = lipgloss.NewStyle().Bold(true).Foreground(common.ColorYellow)
 )
+
+// diffContent returns a viewport holding the rendered diff. Styling the lines
+// and measuring them for the viewport is too slow for Update when the diff is
+// large, so loaders call this in their command. The result does not depend on
+// the panel size: the viewport cuts only the visible lines, when it is drawn.
+func diffContent(d git.Diff) viewport.Model {
+	view := viewport.New(0, 0)
+	view.SetContent(renderDiff(d))
+	return view
+}
+
+// showDiff replaces what a panel shows, starting at the top.
+func showDiff(panel *viewport.Model, content viewport.Model) {
+	content.Width, content.Height = panel.Width, panel.Height
+	*panel = content
+}
 
 // renderDiff styles a diff for display. A truncated one ends with a line saying
 // what is missing.

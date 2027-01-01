@@ -7,13 +7,16 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+
 	"github.com/yachiko/fossor/internal/git"
 )
 
-// fakeDiffGit answers GetFileDiff only; any other call panics.
+// fakeDiffGit answers the diff methods only; any other call panics.
 type fakeDiffGit struct {
 	git.Git
-	diff string
+	diff git.Diff
 	err  error
 
 	ctx    context.Context
@@ -22,11 +25,24 @@ type fakeDiffGit struct {
 }
 
 func (g *fakeDiffGit) GetFileDiff(ctx context.Context, path string, change git.ChangeInfo) (git.Diff, error) {
-	g.ctx, g.path, g.change = ctx, path, change
+	g.change = change
+	return g.read(ctx, path)
+}
+
+func (g *fakeDiffGit) GetStagedDiff(ctx context.Context, path string) (git.Diff, error) {
+	return g.read(ctx, path)
+}
+
+func (g *fakeDiffGit) GetStashDiff(ctx context.Context, path, _ string) (git.Diff, error) {
+	return g.read(ctx, path)
+}
+
+func (g *fakeDiffGit) read(ctx context.Context, path string) (git.Diff, error) {
+	g.ctx, g.path = ctx, path
 	if err := ctx.Err(); err != nil {
 		return git.Diff{}, fmt.Errorf("git diff: %w", err)
 	}
-	return git.Diff{Text: g.diff}, g.err
+	return g.diff, g.err
 }
 
 type sessionKey struct{}
@@ -39,11 +55,95 @@ func newDiffModel(g git.Git) Model {
 		{Staged: 'M', DestinationPath: "first.go"},
 		{Staged: 'R', Unstaged: 'M', SourcePath: "old.go", DestinationPath: "new.go"},
 	}
+	m.stashEntries = []git.StashInfo{{Ref: "stash@{0}"}, {Ref: "stash@{1}"}}
 	return m
 }
 
+// diffKinds lists every kind of diff the manage view loads, with the panel
+// that shows it.
+var diffKinds = []struct {
+	name    string
+	open    func(*Model) // selects where the diff is visible
+	load    func(*Model) tea.Cmd
+	content func(tea.Msg) viewport.Model
+	panel   func(*Model) *viewport.Model
+}{
+	{
+		name:    "file",
+		open:    func(*Model) {},
+		load:    func(m *Model) tea.Cmd { return m.loadDiff(m.changes[0]) },
+		content: func(msg tea.Msg) viewport.Model { return msg.(diffLoadedMsg).content },
+		panel:   func(m *Model) *viewport.Model { return &m.diffView },
+	},
+	{
+		name:    "staged",
+		open:    func(m *Model) { m.mode = modeCommit },
+		load:    (*Model).loadStagedDiff,
+		content: func(msg tea.Msg) viewport.Model { return msg.(stagedDiffLoadedMsg).content },
+		panel:   func(m *Model) *viewport.Model { return &m.commitDiffView },
+	},
+	{
+		name:    "stash",
+		open:    func(m *Model) { m.activeTab = TabStash },
+		load:    func(m *Model) tea.Cmd { return m.loadStashDiff(0) },
+		content: func(msg tea.Msg) viewport.Model { return msg.(stashDiffLoadedMsg).content },
+		panel:   func(m *Model) *viewport.Model { return &m.stashDiffView },
+	},
+}
+
+func TestDiffsArriveRendered(t *testing.T) {
+	for _, kind := range diffKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			diff := git.Diff{Text: "@@ -1 +1,2 @@\n+first\n+second\n", StoppedAt: git.DiffLimitLines}
+			m := newDiffModel(&fakeDiffGit{diff: diff})
+			kind.open(&m)
+			_ = m.View() // sizes the panels
+			panel := kind.panel(&m)
+			panel.SetContent(strings.Repeat("previous\n", 200))
+			panel.GotoBottom()
+			width, height := panel.Width, panel.Height
+
+			msg := kind.load(&m)()
+			content := kind.content(msg)
+			if got, want := content.TotalLineCount(), strings.Count(renderDiff(diff), "\n")+1; got != want {
+				t.Errorf("message carries %d rendered lines, want %d", got, want)
+			}
+
+			m.HandleInternalMsg(msg)
+			if panel.YOffset != 0 || panel.Width != width || panel.Height != height {
+				t.Errorf("panel at %d, %dx%d; want the top at %dx%d", panel.YOffset, panel.Width, panel.Height, width, height)
+			}
+			for _, size := range []int{160, 90, 200} {
+				m.SetSize(size, 40)
+				view := m.View()
+				for _, want := range []string{"1 + first", "2 + second", "… diff truncated after 20,000 lines"} {
+					if !strings.Contains(view, want) {
+						t.Errorf("width %d: view does not contain %q:\n%s", size, want, view)
+					}
+				}
+			}
+		})
+	}
+}
+
+// Applying a loaded diff must not do work that grows with the diff.
+func TestApplyingDiffDoesNoWorkPerLine(t *testing.T) {
+	for _, kind := range diffKinds {
+		t.Run(kind.name, func(t *testing.T) {
+			m := newDiffModel(&fakeDiffGit{diff: git.Diff{Text: strings.Repeat("+line\n", 2000)}})
+			msg := kind.load(&m)()
+			if allocs := testing.AllocsPerRun(10, func() { m.HandleInternalMsg(msg) }); allocs > 20 {
+				t.Errorf("handler made %.0f allocations for 2000 lines", allocs)
+			}
+			if got := kind.panel(&m).TotalLineCount(); got < 2000 {
+				t.Errorf("panel has %d lines", got)
+			}
+		})
+	}
+}
+
 func TestLoadDiffUsesSelectedChangeAndSessionContext(t *testing.T) {
-	g := &fakeDiffGit{diff: "@@ -1 +1 @@\n+loaded line\n"}
+	g := &fakeDiffGit{diff: git.Diff{Text: "@@ -1 +1 @@\n+loaded line\n"}}
 	m := newDiffModel(g)
 	m.HandleInternalMsg(m.moveFileCursor(1)())
 	if g.change != m.changes[1] || g.path != "/repo" {
@@ -81,7 +181,7 @@ func TestStaleDiffResultsAreIgnored(t *testing.T) {
 	g := &fakeDiffGit{err: errors.New("stale failure")}
 	m := newDiffModel(g)
 	older := m.loadDiff(m.changes[0])()
-	g.err, g.diff = nil, "+current\n"
+	g.err, g.diff.Text = nil, "+current\n"
 	current := m.loadDiff(m.changes[0])()
 	m.HandleInternalMsg(older)
 	if m.diffErr != nil || m.diffLoaded {
