@@ -81,7 +81,7 @@ Fossor does not perform authentication. It assumes your git credentials are conf
 
 - The binary is statically built and shipped with `-s -w` stripped symbols.
 - Background git invocations run with `exec.CommandContext` so they respect cancellation when the TUI shuts down. Commands built for the manage view's terminal hand-off and its file diff are not cancelled and run until they finish.
-- Every `git` process runs without the inherited variables that tie Git to one repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and similar), so a command can only act on the repository it was issued for.
+- Every `git` process runs without the inherited variables that tie Git to one repository (`GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE` and similar), so a command can only act on the repository it was issued for. The same applies to the program started by `--open-cmd`.
 - Background git invocations ignore `core.fsmonitor` and refuse `ext::` remotes, whatever the repository configures (see [Repository Trust Boundary](#repository-trust-boundary)).
 - Bulk pull/fetch parallelism is capped at 8 to avoid resource exhaustion when scanning hundreds of repos.
 - Stale-lock removal is gated behind both an mtime threshold and a `lsof` holder check; PRs that tighten this further are welcome.

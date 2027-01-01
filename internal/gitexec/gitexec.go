@@ -1,5 +1,6 @@
-// Package gitexec is the only place that starts Git, for production code and
-// tests alike; TestOnlyThisPackageStartsGit enforces that. It is separate from
+// Package gitexec is the only place that starts Git, or a program that may run
+// Git, for production code and tests alike; TestOnlyThisPackageStartsGit enforces
+// that. It is separate from
 // package git so that package's own tests can share it without an import cycle.
 package gitexec
 
@@ -51,7 +52,13 @@ var repositoryVars = []string{
 // -C or the working directory alone decides which repository it uses. Callers
 // may append to its Env, but must not replace it.
 func Command(ctx context.Context, args ...string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "git", args...)
+	return Program(ctx, "git", args...)
+}
+
+// Program is Command for another program that works on a repository, such as the
+// user's editor. Any Git it runs must find that repository too.
+func Program(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Env = Environ()
 	return cmd
 }

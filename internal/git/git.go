@@ -832,9 +832,8 @@ func (g *ExecGit) SwitchBranch(ctx context.Context, path, branch string) (string
 }
 
 func (g *ExecGit) RunShellCommand(ctx context.Context, dir string, name string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, name, args...)
+	cmd := gitexec.Program(ctx, name, args...)
 	cmd.Dir = dir
-	cmd.Env = gitexec.Environ() // name may be or run Git
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

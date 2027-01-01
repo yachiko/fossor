@@ -13,13 +13,6 @@ import (
 	"testing"
 )
 
-// variablePrograms are the functions that may start a program whose name is not
-// a literal, by file.
-var variablePrograms = map[string]string{
-	"internal/git/git.go":              "RunShellCommand", // uses Environ
-	"internal/ui/mainscreen/update.go": "openSelected",    // the user's --open-cmd
-}
-
 // Git started any other way would inherit GIT_DIR and act on the repository it
 // names, whatever -C says.
 func TestOnlyThisPackageStartsGit(t *testing.T) {
@@ -47,9 +40,9 @@ func TestOnlyThisPackageStartsGit(t *testing.T) {
 		if rel == "internal/gitexec/gitexec.go" {
 			return nil
 		}
-		found, err := unsafeStarts(file, nil, variablePrograms[rel])
+		found, err := unsafeStarts(file, nil)
 		for _, problem := range found {
-			t.Errorf("%s:%s; use gitexec.Command, or gittest in tests", rel, problem)
+			t.Errorf("%s:%s; use gitexec.Command or gitexec.Program, or gittest in tests", rel, problem)
 		}
 		return err
 	})
@@ -62,9 +55,8 @@ func TestOnlyThisPackageStartsGit(t *testing.T) {
 }
 
 // unsafeStarts lists the places in a Go file that start Git, or a program that
-// may be Git, or that build a full environment themselves. The function named
-// exempt may start a program whose name is not a literal.
-func unsafeStarts(filename string, src any, exempt string) ([]string, error) {
+// may be Git, or that build a full environment themselves.
+func unsafeStarts(filename string, src any) ([]string, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, filename, src, parser.SkipObjectResolution)
 	if err != nil {
@@ -85,8 +77,6 @@ func unsafeStarts(filename string, src any, exempt string) ([]string, error) {
 
 	var problems []string
 	for _, decl := range file.Decls {
-		fn, _ := decl.(*ast.FuncDecl)
-		exempted := fn != nil && exempt != "" && fn.Name.Name == exempt
 		allowed := make(map[ast.Node]bool) // exec.Command selectors already judged
 		ast.Inspect(decl, func(node ast.Node) bool {
 			report := func(problem string) {
@@ -107,9 +97,7 @@ func unsafeStarts(filename string, src any, exempt string) ([]string, error) {
 				allowed[node.Fun] = true
 				literal, ok := node.Args[program].(*ast.BasicLit)
 				if !ok {
-					if !exempted {
-						report("starts a program that may be git")
-					}
+					report("starts a program that may be git")
 					return true
 				}
 				name, err := strconv.Unquote(literal.Value)
@@ -162,13 +150,13 @@ func TestUnsafeStartsAreDetected(t *testing.T) {
 		`gitexec.Command(ctx, "status"); os.Getenv("")`: nil,
 	} {
 		src := "package p\nimport \"os\"\nimport \"os/exec\"\nfunc f() {\n" + body + "\n}\n"
-		got, err := unsafeStarts("p.go", src, "")
+		got, err := unsafeStarts("p.go", src)
 		if err != nil || !slices.Equal(got, want) {
 			t.Errorf("%s: problems = %q, %v; want %q", body, got, err, want)
 		}
 	}
-	aliased := "package p\nimport run \"os/exec\"\nfunc f() { run.Command(\"git\") }\nfunc g() { run.Command(name) }\n"
-	if got, err := unsafeStarts("p.go", aliased, "g"); err != nil || !slices.Equal(got, []string{"3: starts git"}) {
+	aliased := "package p\nimport run \"os/exec\"\nfunc f() { run.Command(\"git\") }\n"
+	if got, err := unsafeStarts("p.go", aliased); err != nil || !slices.Equal(got, []string{"3: starts git"}) {
 		t.Errorf("aliased import: problems = %q, %v", got, err)
 	}
 }
