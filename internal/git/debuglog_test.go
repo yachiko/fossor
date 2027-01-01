@@ -12,12 +12,16 @@ import (
 	"github.com/yachiko/fossor/internal/gittest"
 )
 
-// setDebugHome points the debug log below a temporary home directory.
+// setDebugHome gives the debug log a temporary home directory.
 func setDebugHome(t testing.TB, level string) (logPath string) {
 	t.Helper()
-	home := gittest.SetHome(t)
+	gittest.SetHome(t)
 	t.Setenv("FOSSOR_DEBUG", level)
-	return filepath.Join(home, ".cache", "fossor", "debug.log")
+	dir, err := cacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return filepath.Join(dir, debugLogName)
 }
 
 func readLines(t testing.TB, path string) []string {

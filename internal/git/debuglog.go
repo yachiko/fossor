@@ -34,18 +34,18 @@ type debugFile struct {
 	scans atomic.Int64 // scans whose record is incomplete
 }
 
-// StartDebugLog enables the debug log at ~/.cache/fossor/debug.log if
+// StartDebugLog enables the debug log in Fossor's cache directory if
 // FOSSOR_DEBUG is 1. The caller must call stop before the program ends. An
 // unwritable log leaves debugging off.
 func StartDebugLog() (stop func()) {
 	if os.Getenv("FOSSOR_DEBUG") != "1" {
 		return func() {}
 	}
-	home, err := os.UserHomeDir()
+	dir, err := openCacheDir()
 	if err != nil {
 		return func() {}
 	}
-	log, err := openDebugFile(filepath.Join(home, ".cache", "fossor", "debug.log"))
+	log, err := openDebugFile(filepath.Join(dir, debugLogName))
 	if err != nil {
 		return func() {}
 	}

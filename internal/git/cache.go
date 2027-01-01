@@ -2,19 +2,18 @@ package git
 
 import (
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 // cacheVersion changes only when older entries would be misread. Added RepoInfo
 // fields need no bump if their zero value is safe, as for LastFetchedAt: a row
 // without it is fetched.
 const cacheVersion = 2
-
-// CacheDir is overrideable by tests. An empty value uses the user's cache dir.
-var CacheDir string
 
 var (
 	cacheMu   sync.Mutex
@@ -39,25 +38,14 @@ type discoveryCacheEntry struct {
 	Repos     []RepoInfo `json:"repos"`
 }
 
-func cachePath() (string, error) {
-	if CacheDir != "" {
-		return filepath.Join(CacheDir, "repositories.json"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".cache", "fossor", "repositories.json"), nil
-}
-
 // LoadDiscoveryCache returns the last complete snapshot for this scan scope.
 // Cache failures are intentionally invisible to callers.
 func LoadDiscoveryCache(root string, recursive bool) []RepoInfo {
-	path, err := cachePath()
+	dir, err := openCacheDir()
 	if err != nil {
 		return nil
 	}
-	b, err := os.ReadFile(path)
+	b, err := os.ReadFile(filepath.Join(dir, singleFileName))
 	if err != nil {
 		return nil
 	}
@@ -83,10 +71,11 @@ func NextDiscoveryCacheSeq() uint64 {
 // seq comes from NextDiscoveryCacheSeq; a snapshot older than one this process
 // already wrote for the scope is dropped, so concurrent saves never regress.
 func SaveDiscoveryCache(root string, recursive bool, seq uint64, repos []RepoInfo) {
-	path, err := cachePath()
+	dir, err := cacheDir()
 	if err != nil {
 		return
 	}
+	path := filepath.Join(dir, singleFileName)
 	cacheMu.Lock()
 	defer cacheMu.Unlock()
 	scope := cacheScope{path: path, root: root, recursive: recursive}
@@ -118,19 +107,13 @@ func SaveDiscoveryCache(root string, recursive bool, seq uint64, repos []RepoInf
 		cache.Entries = append(cache.Entries, entry)
 	}
 	b, err := json.Marshal(cache)
-	if err != nil || os.MkdirAll(filepath.Dir(path), 0700) != nil {
+	if err != nil || os.MkdirAll(dir, 0700) != nil {
 		return
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".repositories-*")
-	if err != nil {
-		return
-	}
-	tmpName := tmp.Name()
-	defer func() { _ = os.Remove(tmpName) }()
-	if _, err = tmp.Write(b); err != nil || tmp.Chmod(0600) != nil || tmp.Close() != nil {
-		return
-	}
-	if os.Rename(tmpName, path) == nil {
+	if writeFileAtomically(path, time.Time{}, os.Rename, func(w io.Writer) error {
+		_, err := w.Write(b)
+		return err
+	}) == nil {
 		savedSeqs[scope] = seq
 	}
 }
