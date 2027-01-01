@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Discarding a deleted or renamed file no longer overwrites an untracked or ignored file or directory that is in its place. Nothing is changed then, and the message names what is in the way.
 - Renaming a branch (`r` in the Branches tab) always renames the branch the input was opened for. If the list reloaded in a different order while the name was being typed, another branch was renamed. The selection now also stays on its branch when the list reloads. If the branch to rename or force-delete is gone by the time of the answer, nothing runs and a message says so.
 - The cursor of the branch-name input blinks, `Ctrl+V` pastes into it, and pasting several lines enters only the first instead of joining them.
+- While a branch name is being typed, the help line shows the keys of the input (`enter`, `esc`) instead of those of the Branches tab, which do not work then.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

@@ -154,6 +154,9 @@ func (m *Model) viewBranches() string {
 	}
 
 	helpPairs := []string{"↑↓", "select", "↵/s", "switch", "n", "new", "r", "rename", "d", "delete", "D", "force del", "tab", "switch tab", "esc", "back", "q", "quit"}
+	if m.branchInputMode {
+		helpPairs = []string{"enter", m.branchInputAction, "esc", "cancel"}
+	}
 	b.WriteString(components.StatusBar(m.width, helpPairs, m.statusText()))
 
 	return b.String()
