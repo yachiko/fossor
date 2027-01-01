@@ -81,7 +81,9 @@ type ChangeInfo struct {
 	Unstaged        byte   // second char of porcelain status
 	SourcePath      string // raw pre-rename path; empty unless this is a rename/copy
 	DestinationPath string // raw current path; the primary path for single-path operations
-	IsSubmodule     bool
+	// IsSubmodule is set for every nested repository that is in the index or the
+	// working tree, whether or not .gitmodules mentions it.
+	IsSubmodule bool
 }
 
 // Pathspecs returns raw paths affected by this change. Renames and copies need

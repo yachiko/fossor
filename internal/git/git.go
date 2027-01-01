@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -266,52 +267,79 @@ func (g *ExecGit) GetAheadBehind(ctx context.Context, path, branch string) (int,
 }
 
 func (g *ExecGit) GetChanges(ctx context.Context, path string) ([]ChangeInfo, error) {
-	// NUL-delimited porcelain preserves arbitrary paths and emits rename entries
-	// as separate destination and source paths rather than a display string.
-	out, err := g.runRaw(ctx, path, "--no-optional-locks", "status", "--porcelain=v1", "-z", "-uall")
+	// NUL-delimited porcelain preserves arbitrary paths. Unlike v1, v2 has the
+	// file modes, which tell nested repositories from files.
+	out, err := g.runRaw(ctx, path, "--no-optional-locks", "status", "--porcelain=v2", "-z", "-uall")
 	if err != nil {
 		return nil, err
-	}
-	if out == "" {
-		return nil, nil
 	}
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-
-	submodulePaths := g.getSubmodulePaths(ctx, path)
-	data := []byte(out)
 	var changes []ChangeInfo
-	for len(data) > 0 {
-		i := bytes.IndexByte(data, 0)
-		if i < 0 {
+	for out != "" {
+		var record string
+		var ok bool
+		if record, out, ok = strings.Cut(out, "\x00"); !ok {
 			return nil, fmt.Errorf("malformed porcelain status: missing NUL terminator")
 		}
-		record := data[:i]
-		data = data[i+1:]
-		if len(record) < 3 {
-			continue
+		change, listed, err := parseChange(record)
+		if err != nil {
+			return nil, err
 		}
-
-		destination := string(record[3:])
-		var source string
-		if record[0] == 'R' || record[0] == 'C' || record[1] == 'R' || record[1] == 'C' {
-			i := bytes.IndexByte(data, 0)
-			if i < 0 {
+		if strings.HasPrefix(record, "2 ") {
+			if change.SourcePath, out, ok = strings.Cut(out, "\x00"); !ok {
 				return nil, fmt.Errorf("malformed porcelain status: missing rename source")
 			}
-			source = string(data[:i])
-			data = data[i+1:]
 		}
-		changes = append(changes, ChangeInfo{
-			Staged:          record[0],
-			Unstaged:        record[1],
-			SourcePath:      source,
-			DestinationPath: destination,
-			IsSubmodule:     submodulePaths[destination],
-		})
+		if listed {
+			changes = append(changes, change)
+		}
 	}
 	return changes, nil
+}
+
+// changeFields is the number of space-separated fields before the path, by the
+// type of a porcelain v2 record. In all of them the second is the status, and
+// the modes start at the fourth.
+var changeFields = map[string]int{
+	"1": 8,  // 1 XY sub mH mI mW hH hI path
+	"2": 9,  // 2 XY sub mH mI mW hH hI score path
+	"u": 10, // u XY sub m1 m2 m3 mW h1 h2 h3 path
+}
+
+const gitlinkMode = "160000"
+
+// parseChange reads one record of porcelain v2, without the source of a rename,
+// which is a record of its own. Headers and ignored files are not listed.
+func parseChange(record string) (change ChangeInfo, listed bool, err error) {
+	kind, rest, _ := strings.Cut(record, " ")
+	if kind == "?" {
+		return ChangeInfo{
+			Staged: '?', Unstaged: '?', DestinationPath: rest,
+			// With -uall, only a nested repository is listed as a directory.
+			IsSubmodule: strings.HasSuffix(rest, "/"),
+		}, true, nil
+	}
+	n, ok := changeFields[kind]
+	if !ok {
+		return ChangeInfo{}, false, nil
+	}
+	fields := strings.SplitN(record, " ", n+1)
+	if len(fields) != n+1 || len(fields[1]) != 2 {
+		return ChangeInfo{}, false, fmt.Errorf("malformed porcelain status: %q", record)
+	}
+	modes := fields[4:6] // index and working tree
+	if kind == "u" {
+		modes = fields[3:7] // every side of the conflict and the working tree
+	}
+	status := strings.ReplaceAll(fields[1], ".", " ")
+	return ChangeInfo{
+		Staged: status[0], Unstaged: status[1], DestinationPath: fields[n],
+		// A staged deletion leaves nothing of it but an entry in HEAD, which can
+		// be restored like a file.
+		IsSubmodule: slices.Contains(modes, gitlinkMode),
+	}, true, nil
 }
 
 // GetFileDiff returns the raw diff between HEAD and the working tree for a
@@ -415,23 +443,6 @@ func (g *ExecGit) GetStashes(ctx context.Context, path string) ([]StashInfo, err
 // GetStashDiff returns the diff of the stash with the given commit.
 func (g *ExecGit) GetStashDiff(ctx context.Context, path, commit string) (Diff, error) {
 	return g.runDiff(ctx, path, "stash", "show", "-p", "--", commit)
-}
-
-// getSubmodulePaths reads .gitmodules and returns a set of submodule paths.
-func (g *ExecGit) getSubmodulePaths(ctx context.Context, repoPath string) map[string]bool {
-	out, err := g.run(ctx, repoPath, "config", "--file", ".gitmodules", "--get-regexp", "^submodule\\..*\\.path$")
-	if err != nil {
-		return nil
-	}
-	paths := make(map[string]bool)
-	for _, line := range strings.Split(out, "\n") {
-		// Format: "submodule.<name>.path <value>"
-		parts := strings.SplitN(line, " ", 2)
-		if len(parts) == 2 {
-			paths[parts[1]] = true
-		}
-	}
-	return paths
 }
 
 // ErrNotWorktree reports a path that Git does not treat as an independent

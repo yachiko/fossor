@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Lists that were still loading when the manage view closed no longer count as failed, as was already the case for diffs.
 - While a branch to merge or a commit to cherry-pick is being typed, the help line shows the keys of the input (`enter`, `esc`), and pasting several lines enters only the first instead of joining them. Pasting text with Windows line breaks into the inline commit editor no longer doubles them.
 - Switching to, renaming and deleting a branch works when its name contains a C1 control character or malformed UTF-8. Such a character is displayed as `?` or `�`, and that was also the name passed to git, which does not exist.
+- A nested repository without an entry in `.gitmodules` is treated like a submodule in the file list: it is labelled `[sub]`, has a submodule diff, and `x` and `X` ignore it. It was offered like a file. Discarding it failed with a misleading message, and deleting an untracked one was reported as done although git had skipped it. The same applied to submodules with a space in their name.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.
