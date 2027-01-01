@@ -112,7 +112,7 @@ func LoadDiscoveryCache(root string, recursive bool) []RepoInfo {
 		return nil
 	}
 	now := time.Now()
-	_ = os.Chtimes(path, now, now)
+	_ = os.Chtimes(path, now, now) // used now, see evictSnapshots
 	return respell(snapshot.Repos, snapshot.ScannedAs, spelled)
 }
 
@@ -135,7 +135,7 @@ func SaveDiscoveryCache(root string, recursive bool, seq uint64, repos []RepoInf
 	}
 	key, spelled := newScanKey(root, recursive)
 	saveSnapshot(dir, key, spelled, seq, repos)
-	tidyCacheOnce(dir)
+	tidyCacheOnce(dir, key)
 }
 
 func saveSnapshot(dir string, key scanKey, spelled string, seq uint64, repos []RepoInfo) {

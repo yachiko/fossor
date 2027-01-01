@@ -6,23 +6,90 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
 
+const (
+	// maxSnapshots bounds the cache's size and the work of tidying it. It is far more
+	// than the directories anyone scans regularly.
+	maxSnapshots = 50
+	// missingRootGrace keeps the rows of a directory that does not exist at the
+	// moment: it may be on a drive that is not mounted.
+	missingRootGrace = 30 * 24 * time.Hour
+	// maxUnused is when rows are too old to be worth showing. It also forgets the
+	// repository paths of one-off scans.
+	maxUnused = 180 * 24 * time.Hour
+)
+
 var tidied sync.Map // cache directories that this process has tidied
 
-// tidyCacheOnce does the cache's housekeeping after the first save to dir. It holds
-// no lock: a root on an unreachable network drive can block it for long, and must
-// not block later saves, such as the one before Fossor quits.
-func tidyCacheOnce(dir string) {
+// tidyCacheOnce does the cache's housekeeping after the first save to dir, which
+// was for the scan current. It holds no lock: a root on an unreachable network
+// drive can block it for long, and must not block later saves, such as the one
+// before Fossor quits.
+func tidyCacheOnce(dir string, current scanKey) {
 	if _, done := tidied.LoadOrStore(dir, true); done {
 		return
 	}
 	now := time.Now()
 	importSingleFile(dir)
+	evictSnapshots(dir, current, now)
 	removeStaleTemps(dir, now)
 	removeStaleTemps(filepath.Join(dir, scansDirName), now)
+}
+
+// evictSnapshots removes snapshots unused for maxUnused, those unused for
+// missingRootGrace whose root is missing, and the least recently used ones beyond
+// maxSnapshots. It never removes current, which this process is using, nor a file of
+// a newer version. Only files that it may remove are opened.
+func evictSnapshots(dir string, current scanKey, now time.Time) {
+	entries, err := os.ReadDir(filepath.Join(dir, scansDirName))
+	if err != nil {
+		return
+	}
+	type snapshot struct {
+		path string
+		used time.Time
+	}
+	var others []snapshot
+	for _, entry := range entries {
+		path := filepath.Join(dir, scansDirName, entry.Name())
+		if filepath.Ext(path) != ".json" || path == current.path(dir) {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.Mode().IsRegular() {
+			others = append(others, snapshot{path: path, used: info.ModTime()})
+		}
+	}
+	slices.SortFunc(others, func(a, b snapshot) int { return b.used.Compare(a.used) })
+
+	kept := 1 // current
+	for _, s := range others {
+		unused := now.Sub(s.used)
+		if kept < maxSnapshots && unused <= missingRootGrace {
+			kept++
+			continue
+		}
+		header := readCacheHeader(s.path)
+		if header.Version > cacheVersion ||
+			kept < maxSnapshots && unused <= maxUnused && header.Root != "" && !isMissing(header.Root) {
+			kept++
+			continue
+		}
+		// Another process may have used it since the directory was read.
+		if info, err := os.Lstat(s.path); err == nil && info.ModTime().Equal(s.used) {
+			_ = os.Remove(s.path)
+		}
+	}
+}
+
+// isMissing reports whether path certainly does not exist. Other errors, such as a
+// denied permission, do not count.
+func isMissing(path string) bool {
+	_, err := os.Lstat(path)
+	return errors.Is(err, fs.ErrNotExist)
 }
 
 // singleFileVersion is the last version of the format that kept all scans in
@@ -30,12 +97,14 @@ func tidyCacheOnce(dir string) {
 const singleFileVersion = 2
 
 type singleFile struct {
-	Version int `json:"version"`
-	Entries []struct {
-		RootDir   string     `json:"root_dir"`
-		Recursive bool       `json:"recursive"`
-		Repos     []RepoInfo `json:"repos"`
-	} `json:"entries"`
+	Version int               `json:"version"`
+	Entries []singleFileEntry `json:"entries"`
+}
+
+type singleFileEntry struct {
+	RootDir   string     `json:"root_dir"`
+	Recursive bool       `json:"recursive"`
+	Repos     []RepoInfo `json:"repos"`
 }
 
 func readSingleFile(path string) (singleFile, bool) {
@@ -66,6 +135,10 @@ func loadSingleFile(dir string, key scanKey, spelled string) []RepoInfo {
 // never replaces a snapshot, so it may be interrupted, repeated, and run by several
 // processes at once. The file stays if it belongs to a newer version, or if a
 // snapshot cannot be written.
+//
+// That format never forgot anything, nor does it say when an entry was last used. At
+// most maxSnapshots entries are imported: those whose root exists, then the ones
+// added last.
 func importSingleFile(dir string) {
 	path := filepath.Join(dir, singleFileName)
 	info, err := os.Lstat(path)
@@ -73,7 +146,16 @@ func importSingleFile(dir string) {
 		return
 	}
 	file, _ := readSingleFile(path) // without entries if damaged or obsolete
-	for _, entry := range file.Entries {
+	var existing, missing []singleFileEntry
+	for _, entry := range slices.Backward(file.Entries) {
+		if isMissing(entry.RootDir) {
+			missing = append(missing, entry)
+		} else {
+			existing = append(existing, entry)
+		}
+	}
+	entries := append(existing, missing...)
+	for _, entry := range entries[:min(len(entries), maxSnapshots)] {
 		key, spelled := newScanKey(entry.RootDir, entry.Recursive)
 		err := writeSnapshot(key.path(dir), key, spelled, entry.Repos, info.ModTime(), publishNew)
 		if err != nil && !errors.Is(err, fs.ErrExist) {

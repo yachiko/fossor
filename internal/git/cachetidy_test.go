@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -96,9 +97,132 @@ func TestSingleFileStaysIfImportFails(t *testing.T) {
 	expectFile(t, path, content)
 }
 
+func TestImportIsBounded(t *testing.T) {
+	useTempCache(t)
+	existing := t.TempDir()
+	roots := []string{existing}
+	for i := range maxSnapshots + 10 {
+		roots = append(roots, filepath.Join(existing, "gone", strconv.Itoa(i)))
+	}
+	writeTestFile(t, filepath.Join(CacheDir, singleFileName), singleFileWith(t, roots...))
+	importSingleFile(CacheDir)
+	if entries, err := os.ReadDir(filepath.Join(CacheDir, scansDirName)); err != nil || len(entries) != maxSnapshots {
+		t.Errorf("imported %d snapshots, %v; want %d", len(entries), err, maxSnapshots)
+	}
+	for root, want := range map[string]string{existing: "imported", roots[len(roots)-1]: "imported", roots[1]: ""} {
+		if got := snapshotBranch(root); got != want {
+			t.Errorf("%s = %q, want %q", root, got, want)
+		}
+	}
+}
+
+// evictAt saves a snapshot per root, last used that long before now, and evicts.
+func evictAt(t *testing.T, now time.Time, current string, unused map[string]time.Duration) {
+	t.Helper()
+	for root, age := range unused {
+		key, spelled := newScanKey(root, false)
+		if err := writeSnapshot(key.path(CacheDir), key, spelled, nil, now.Add(-age), os.Rename); err != nil {
+			t.Fatal(err)
+		}
+	}
+	key, _ := newScanKey(current, false)
+	evictSnapshots(CacheDir, key, now)
+}
+
+func snapshotExists(root string) bool {
+	_, err := os.Lstat(snapshotPath(root))
+	return err == nil
+}
+
+func TestEvictionByAge(t *testing.T) {
+	useTempCache(t)
+	const day = 24 * time.Hour
+	existing := t.TempDir()
+	root := func(name string) string {
+		path := filepath.Join(existing, name)
+		if strings.HasPrefix(name, "existing") {
+			makeDirs(t, path, ".")
+		}
+		return path
+	}
+	unused := map[string]time.Duration{
+		root("missing-recent"):  missingRootGrace - day,
+		root("missing-old"):     missingRootGrace + day,
+		root("existing-old"):    maxUnused - day,
+		root("existing-unused"): maxUnused + day,
+		root("current-missing"): 10 * maxUnused,
+		root("future"):          -day,
+	}
+	damaged, newer := filepath.Join(CacheDir, scansDirName, "damaged.json"), filepath.Join(CacheDir, scansDirName, "newer.json")
+	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	for path, content := range map[string]string{damaged: "{", newer: `{"version":4,"repos":[]}`} {
+		writeTestFile(t, path, content)
+		if err := os.Chtimes(path, now.Add(-2*maxUnused), now.Add(-2*maxUnused)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evictAt(t, now, root("current-missing"), unused)
+	for name, want := range map[string]bool{
+		"missing-recent": true, "missing-old": false, "existing-old": true, "existing-unused": false,
+		"current-missing": true, "future": true,
+	} {
+		if got := snapshotExists(root(name)); got != want {
+			t.Errorf("%s: kept = %v, want %v", name, got, want)
+		}
+	}
+	expectMissing(t, damaged)
+	expectFile(t, newer, `{"version":4,"repos":[]}`)
+}
+
+func TestEvictionByNumber(t *testing.T) {
+	useTempCache(t)
+	existing := t.TempDir()
+	unused := make(map[string]time.Duration)
+	root := func(i int) string { return filepath.Join(existing, strconv.Itoa(i)) }
+	for i := range maxSnapshots + 5 {
+		unused[root(i)] = time.Duration(i) * time.Minute
+	}
+	current := root(maxSnapshots + 4) // the least recently used
+	evictAt(t, time.Now(), current, unused)
+	for i := range maxSnapshots + 5 {
+		if got, want := snapshotExists(root(i)), i < maxSnapshots-1 || root(i) == current; got != want {
+			t.Errorf("snapshot %d: kept = %v, want %v", i, got, want)
+		}
+	}
+}
+
+func TestLoadingCountsAsUse(t *testing.T) {
+	useTempCache(t)
+	root := filepath.Join(t.TempDir(), "gone")
+	now := time.Now()
+	evictAt(t, now.Add(-2*maxUnused), root, map[string]time.Duration{root: 0})
+	LoadDiscoveryCache(root, false)
+	evictAt(t, now, "/other", nil)
+	if !snapshotExists(root) {
+		t.Error("a snapshot that was just loaded was evicted")
+	}
+}
+
+func TestFirstSaveEvicts(t *testing.T) {
+	useTempCache(t)
+	old, parent := time.Now().Add(-2*maxUnused), t.TempDir()
+	first, second := filepath.Join(parent, "1"), filepath.Join(parent, "2")
+	evictAt(t, old, first, map[string]time.Duration{first: 0})
+	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), nil)
+	if snapshotExists(first) {
+		t.Error("the first save evicted nothing")
+	}
+	// Later saves, among them the one on quit, only write their own file.
+	evictAt(t, old, second, map[string]time.Duration{second: 0})
+	SaveDiscoveryCache("/repos", false, NextDiscoveryCacheSeq(), nil)
+	if !snapshotExists(second) {
+		t.Error("a later save tidied the cache again")
+	}
+}
+
 const (
 	cacheWriters = 4
-	cacheSaves   = 10
+	cacheSaves   = 10 // all scans together stay below maxSnapshots
 )
 
 // saveManyScans saves one scan of its own per round, and one shared by all writers.
