@@ -33,7 +33,8 @@ If `path` doesn't exist or isn't a directory, Fossor exits with a non-zero statu
 
 With `--recursive`, Fossor walks the directories under `path` and stops at each repository it finds:
 
-- A directory that contains a `.git` directory or a regular `.git` file counts as a repository. Fossor does not look inside it, even if Git then rejects it and it is not listed.
+- A directory counts as a repository if it contains a `.git` directory with a `HEAD` and objects, or a `.git` file that points to a Git directory. Fossor does not look inside it.
+- An empty or incomplete `.git` directory, a `.git` file whose target is missing and a symlinked `.git` do not count. Such a directory is searched like any other.
 - Clones and linked worktrees located inside another repository are not listed. Linked worktrees located next to their repository are.
 - `path` itself is exempt. If it is a repository, it is listed and the directories below it are still scanned.
 - Submodules are never listed.

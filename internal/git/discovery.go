@@ -3,8 +3,10 @@ package git
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 )
@@ -590,8 +592,8 @@ func sendCheckout(ctx context.Context, ch chan<- checkout, c checkout) bool {
 }
 
 // findRepos passes each worktree candidate within root to yield as soon as it is
-// found. It inspects only the filesystem: a .git directory or pointer file marks a
-// candidate. It returns false if yield or ctx stopped it.
+// found. It inspects only the filesystem, see hasGitDir. It returns false if yield or
+// ctx stopped it.
 //
 // Root may be a symbolic link, because the caller chose it; candidates are then
 // named by their path through the link. Links below root are not followed: they can
@@ -614,21 +616,15 @@ func findRepos(ctx context.Context, root string, recursive bool, timing *scanTim
 		if !e.IsDir() {
 			continue
 		}
-		gitDir := filepath.Join(root, e.Name(), ".git")
-		if info, err := os.Stat(gitDir); err == nil && (info.IsDir() || info.Mode().IsRegular()) {
-			if !yield(filepath.Join(root, e.Name())) {
-				return false
-			}
+		path := filepath.Join(root, e.Name())
+		if hasGitDir(path, os.Stat) && !yield(path) {
+			return false
 		}
 	}
 	return ctx.Err() == nil
 }
 
 func findReposRecursively(ctx context.Context, root string, timing *scanTiming, yield func(string) bool) bool {
-	isCandidate := func(dir string) bool {
-		info, err := os.Lstat(filepath.Join(dir, ".git"))
-		return err == nil && (info.IsDir() || info.Mode().IsRegular())
-	}
 	stopped := false
 	visit := func(path string, d os.DirEntry, err error) error {
 		if err != nil {
@@ -645,7 +641,7 @@ func findReposRecursively(ctx context.Context, root string, timing *scanTiming, 
 			return filepath.SkipDir
 		}
 		// WalkDir reads a directory only after this callback accepts it.
-		if !isCandidate(path) {
+		if !hasGitDir(path, os.Lstat) {
 			return nil
 		}
 		if !yield(path) {
@@ -658,7 +654,7 @@ func findReposRecursively(ctx context.Context, root string, timing *scanTiming, 
 	// WalkDir does not descend into a root that is a link, but ReadDir follows it, so
 	// root is handled here and only its subdirectories are left to WalkDir.
 	timing.visited(true)
-	if ctx.Err() != nil || isCandidate(root) && !yield(root) {
+	if ctx.Err() != nil || hasGitDir(root, os.Lstat) && !yield(root) {
 		return false
 	}
 	entries, _ := os.ReadDir(root)
@@ -673,4 +669,57 @@ func findReposRecursively(ctx context.Context, root string, timing *scanTiming, 
 		}
 	}
 	return ctx.Err() == nil
+}
+
+// maxGitFileSize is far more than "gitdir: " and the longest path need.
+const maxGitFileSize = 16 << 10
+
+// hasGitDir reports whether dir has a .git that Git would use: a repository, or a
+// file that points to one. An empty or dangling .git, left by an interrupted clone
+// or a deleted repository, must not count. Git rejects it, so a recursive walk that
+// stopped there would hide the repositories below. Worse, for an empty directory Git
+// goes on to dir's parents, and may present a repository there as dir's own.
+//
+// stat is os.Stat to accept a .git that is a symbolic link, or os.Lstat. A directory
+// without .git, which is nearly every one in a recursive walk, costs only this call.
+func hasGitDir(dir string, stat func(string) (os.FileInfo, error)) bool {
+	path := filepath.Join(dir, ".git")
+	info, err := stat(path)
+	switch {
+	case err != nil:
+		return false
+	case info.IsDir():
+		return isGitDir(path)
+	case !info.Mode().IsRegular():
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return true // Git cannot read it either, and its error belongs on the screen
+	}
+	defer func() { _ = file.Close() }()
+	content, err := io.ReadAll(io.LimitReader(file, maxGitFileSize))
+	if err != nil {
+		return true
+	}
+	target, ok := strings.CutPrefix(string(content), "gitdir: ")
+	target = strings.TrimRight(target, "\r\n")
+	if !ok || target == "" {
+		return false
+	}
+	if !filepath.IsAbs(target) {
+		target = filepath.Join(dir, target)
+	}
+	return isGitDir(target)
+}
+
+// isGitDir applies the part of Git's own test that tells a Git directory from a
+// leftover: HEAD exists, and so do the objects, which a linked worktree has in the
+// directory that its commondir file names.
+func isGitDir(path string) bool {
+	exists := func(name string) bool {
+		_, err := os.Lstat(filepath.Join(path, name))
+		return err == nil
+	}
+	return exists("HEAD") && (exists("objects") || exists("commondir"))
 }

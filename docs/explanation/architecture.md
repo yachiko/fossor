@@ -51,7 +51,7 @@ Walk directory ──► local status workers (8) ──► channel ──► te
                              └──► fetch workers (16) ──► channel ──► tea.Msg
 ```
 
-The walk inspects only the filesystem; a `.git` directory or pointer file marks a candidate, which is handed to a worker immediately. A recursive walk tests each directory for `.git` before reading it and does not enter the repositories it finds; only the selected directory is walked even if it is a repository ([rationale](design-choices.md#recursive-scan-stops-at-repositories)).
+The walk inspects only the filesystem; a `.git` directory, or a pointer file whose target exists, marks a candidate, which is handed to a worker immediately. An empty or dangling `.git` marks none: Git would reject the directory, or answer for a repository above it, and a recursive walk would miss the repositories below. A directory without `.git` costs one `lstat`. A recursive walk tests each directory for `.git` before reading it and does not enter the repositories it finds; only the selected directory is walked even if it is a repository ([rationale](design-choices.md#recursive-scan-stops-at-repositories)).
 
 Each local worker calls `Git.GetRepoInfo`, which runs:
 

@@ -10,6 +10,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 type discoveryTestGit struct {
@@ -114,7 +116,7 @@ func TestDiscoverOverlapsLocalScanAndFetches(t *testing.T) {
 	first := filepath.Join(root, "one")
 	second := filepath.Join(root, "two")
 	for _, path := range []string{first, second} {
-		if err := os.MkdirAll(filepath.Join(path, ".git"), 0755); err != nil {
+		if err := makeGitDir(filepath.Join(path, ".git")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -173,7 +175,7 @@ func TestDiscoverOverlapsLocalScanAndFetches(t *testing.T) {
 func TestDiscoverNoFetchIsLocalOnly(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "repo")
-	if err := os.MkdirAll(filepath.Join(path, ".git"), 0755); err != nil {
+	if err := makeGitDir(filepath.Join(path, ".git")); err != nil {
 		t.Fatal(err)
 	}
 	g := &discoveryTestGit{fetchErr: make(map[string]error), infoErr: make(map[string]error)}
@@ -192,7 +194,7 @@ func TestDiscoverNoFetchIsLocalOnly(t *testing.T) {
 func TestDiscoverNoFetchUsesCachedDefaultBranch(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "repo")
-	if err := os.MkdirAll(filepath.Join(path, ".git"), 0755); err != nil {
+	if err := makeGitDir(filepath.Join(path, ".git")); err != nil {
 		t.Fatal(err)
 	}
 	g := &discoveryTestGit{fetchErr: make(map[string]error), infoErr: make(map[string]error)}
@@ -218,7 +220,7 @@ func TestDiscoverNoFetchUsesCachedDefaultBranch(t *testing.T) {
 func TestDiscoverKeepsErrorStatusWithCachedDefaultBranch(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "repo")
-	if err := os.MkdirAll(filepath.Join(path, ".git"), 0755); err != nil {
+	if err := makeGitDir(filepath.Join(path, ".git")); err != nil {
 		t.Fatal(err)
 	}
 	g := &discoveryTestGit{statusErr: map[string]error{path: errors.New("broken index")}}
@@ -236,7 +238,7 @@ func TestDiscoverKeepsErrorStatusWithCachedDefaultBranch(t *testing.T) {
 func TestFindReposStreamsCandidatesAndStopsEarly(t *testing.T) {
 	root := t.TempDir()
 	for _, name := range []string{"a", "b", filepath.Join("nested", "c")} {
-		if err := os.MkdirAll(filepath.Join(root, name, ".git"), 0755); err != nil {
+		if err := makeGitDir(filepath.Join(root, name, ".git")); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,11 +269,24 @@ func TestFindReposStreamsCandidatesAndStopsEarly(t *testing.T) {
 	}
 }
 
-// makeDirs creates directories below root, given as slash-separated paths.
+// makeGitDir creates the least that marks a repository for the directory walk.
+func makeGitDir(path string) error {
+	if err := os.MkdirAll(filepath.Join(path, "objects"), 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(path, "HEAD"), []byte("ref: refs/heads/main\n"), 0644)
+}
+
+// makeDirs creates directories below root, given as slash-separated paths. Those
+// named .git mark repositories.
 func makeDirs(t *testing.T, root string, dirs ...string) {
 	t.Helper()
 	for _, dir := range dirs {
-		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0755); err != nil {
+		path, create := filepath.Join(root, filepath.FromSlash(dir)), func(path string) error { return os.MkdirAll(path, 0755) }
+		if filepath.Base(path) == ".git" {
+			create = makeGitDir
+		}
+		if err := create(path); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -313,8 +328,15 @@ func TestFindReposRecursiveStopsAtRepositories(t *testing.T) {
 		"linked/vendor/clone/.git",
 		"alpha/.git",
 		"plain/src",
+		"alpha/.git/worktrees/linked",
 	)
-	if err := os.WriteFile(filepath.Join(root, "linked", ".git"), []byte("gitdir: elsewhere\n"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "alpha", ".git", "worktrees", "linked", "HEAD"), nil, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "alpha", ".git", "worktrees", "linked", "commondir"), []byte("../..\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "linked", ".git"), []byte("gitdir: ../alpha/.git/worktrees/linked\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
 	expectRecursiveCandidates(t, root, "alpha", "linked", "org/app", "org/team/deep", "zeta")
@@ -322,7 +344,7 @@ func TestFindReposRecursiveStopsAtRepositories(t *testing.T) {
 
 func TestFindReposRecursiveDescendsIntoRootRepository(t *testing.T) {
 	root := t.TempDir()
-	makeDirs(t, root, ".git/modules/lib/.git", ".config/tool/.git", "clone/.git", "clone/nested/.git", "dir/other/.git")
+	makeDirs(t, root, ".git", ".git/modules/lib/.git", ".config/tool/.git", "clone/.git", "clone/nested/.git", "dir/other/.git")
 	expectRecursiveCandidates(t, root, ".", ".config/tool", "clone", "dir/other")
 }
 
@@ -363,6 +385,102 @@ func TestFindReposRecursiveIgnoresSymlinks(t *testing.T) {
 	}
 	// A symlinked .git marks no candidate, so the walk continues below it.
 	expectRecursiveCandidates(t, root, "real", "symlinked-git/inner")
+}
+
+// bogusGitEntries are .git entries that Git does not accept, by kind. Each creates
+// one at path.
+func bogusGitEntries(t *testing.T) map[string]func(path string) error {
+	missing := filepath.Join(t.TempDir(), "missing")
+	file := func(content string) func(string) error {
+		return func(path string) error { return os.WriteFile(path, []byte(content), 0644) }
+	}
+	mkdir := func(path string) error { return os.Mkdir(path, 0755) }
+	return map[string]func(string) error{
+		"empty-dir":  mkdir,
+		"no-objects": func(path string) error { return errors.Join(mkdir(path), file("")(filepath.Join(path, "HEAD"))) },
+		"no-head":    func(path string) error { return os.MkdirAll(filepath.Join(path, "objects"), 0755) },
+		"empty-file": file(""),
+		"other-text": file("notes\n"),
+		"no-target":  file("gitdir: \n"),
+		"dangling":   file("gitdir: " + missing + "\n"),
+		"not-git":    file("gitdir: ..\n"),
+		"broken-link": func(path string) error {
+			if err := os.Symlink(missing, path); err != nil {
+				return file("")(path) // no privilege to create links on Windows
+			}
+			return nil
+		},
+	}
+}
+
+func TestFindReposLooksBelowBogusGit(t *testing.T) {
+	root := t.TempDir()
+	var below []string
+	for kind, create := range bogusGitEntries(t) {
+		makeDirs(t, root, kind+"/group/repo/.git")
+		if err := create(filepath.Join(root, kind, ".git")); err != nil {
+			t.Fatal(err)
+		}
+		below = append(below, kind+"/group/repo")
+	}
+	slices.Sort(below)
+	expectRecursiveCandidates(t, root, below...)
+	expectCandidates(t, root, false)
+}
+
+// The walk must neither miss what Git accepts nor let Git answer for a parent
+// repository, so this test compares both on real repositories.
+func TestDiscoverBogusGitInsideRepository(t *testing.T) {
+	root := t.TempDir()
+	gittest.Init(t, root)
+	gittest.Run(t, root, "worktree", "add", "worktree")
+	gittest.Run(t, root, "-c", "protocol.file.allow=always", "submodule", "add", root, "module")
+	want := []string{".", "worktree"} // Git rejects the submodule
+	for kind, create := range bogusGitEntries(t) {
+		repo := filepath.Join(root, kind, "repo")
+		makeDirs(t, repo, ".")
+		gittest.Init(t, repo)
+		if err := create(filepath.Join(root, kind, ".git")); err != nil {
+			t.Fatal(err)
+		}
+		want = append(want, kind+"/repo")
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	if err := os.Symlink(root, link); err != nil {
+		link = root
+	}
+	if !hasGitDir(filepath.Join(link, "module"), os.Lstat) {
+		t.Error("a submodule is no repository for the walk")
+	}
+	var got []string
+	for result := range Discover(context.Background(), DiscoveryOptions{RootDir: link, Recursive: true, Git: NewExecGit()}) {
+		if !result.Local {
+			continue
+		}
+		rel, err := filepath.Rel(link, result.Path)
+		if err != nil || result.Repo.Error != nil {
+			t.Errorf("%s: %v, %v", result.Path, err, result.Repo.Error)
+		}
+		got = append(got, filepath.ToSlash(rel))
+	}
+	slices.Sort(got)
+	slices.Sort(want)
+	if !slices.Equal(got, want) {
+		t.Errorf("rows = %v, want %v", got, want)
+	}
+}
+
+func TestFindReposReportsUnreadableGitFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, "repo", ".git")
+	writeTestFile(t, path, "gitdir: elsewhere\n")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("permissions are not enforced")
+	}
+	expectRecursiveCandidates(t, root, "repo")
 }
 
 func TestFindReposFollowsSymlinkedRootOnly(t *testing.T) {

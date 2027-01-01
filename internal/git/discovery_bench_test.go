@@ -77,37 +77,41 @@ func makeRepositories(b *testing.B, root string, n int) {
 	}
 }
 
-// BenchmarkFindRepos measures a recursive walk of a warm directory tree in which
-// most directories are no repositories, with all kinds of .git that a walk meets.
+// BenchmarkFindRepos measures a recursive walk of a warm tree of 2,020 plain
+// directories, without repositories and with 300 clones and 100 linked worktrees.
 func BenchmarkFindRepos(b *testing.B) {
-	root := b.TempDir()
-	const teams, plain, repos = 20, 50, 15
-	for team := range teams {
-		dir := filepath.Join(root, fmt.Sprintf("team-%02d", team))
-		for i := range plain {
-			if err := os.MkdirAll(filepath.Join(dir, fmt.Sprintf("plain-%02d", i), "sub"), 0755); err != nil {
-				b.Fatal(err)
+	for _, repos := range []int{0, 15} {
+		const teams, plain = 20, 50
+		root := b.TempDir()
+		for team := range teams {
+			dir := filepath.Join(root, fmt.Sprintf("team-%02d", team))
+			for i := range plain {
+				if err := os.MkdirAll(filepath.Join(dir, fmt.Sprintf("plain-%02d", i), "sub"), 0755); err != nil {
+					b.Fatal(err)
+				}
+			}
+			for i := range repos {
+				gitDir := filepath.Join(dir, fmt.Sprintf("repo-%02d", i), ".git")
+				if err := makeGitDir(gitDir); err != nil {
+					b.Fatal(err)
+				}
+				if i%3 == 0 {
+					worktree := filepath.Join(gitDir, "worktrees", "wt")
+					writeTestFile(b, filepath.Join(worktree, "HEAD"), "ref: refs/heads/topic\n")
+					writeTestFile(b, filepath.Join(worktree, "commondir"), "../..\n")
+					writeTestFile(b, filepath.Join(dir, fmt.Sprintf("worktree-%02d", i), ".git"), "gitdir: "+worktree+"\n")
+				}
 			}
 		}
-		for i := range repos {
-			gitDir := filepath.Join(dir, fmt.Sprintf("repo-%02d", i), ".git")
-			writeTestFile(b, filepath.Join(gitDir, "HEAD"), "ref: refs/heads/main\n")
-			if err := os.Mkdir(filepath.Join(gitDir, "objects"), 0755); err != nil {
-				b.Fatal(err)
+		want := teams * (repos + repos/3)
+		b.Run(fmt.Sprintf("repos=%d", want), func(b *testing.B) {
+			for b.Loop() {
+				found := 0
+				findRepos(context.Background(), root, true, nil, func(string) bool { found++; return true })
+				if found != want {
+					b.Fatalf("found %d repositories, want %d", found, want)
+				}
 			}
-			worktree := filepath.Join(gitDir, "worktrees", "wt")
-			writeTestFile(b, filepath.Join(worktree, "HEAD"), "ref: refs/heads/topic\n")
-			writeTestFile(b, filepath.Join(worktree, "commondir"), "../..\n")
-			if i%3 == 0 {
-				writeTestFile(b, filepath.Join(dir, fmt.Sprintf("worktree-%02d", i), ".git"), "gitdir: "+worktree+"\n")
-			}
-		}
-	}
-	for b.Loop() {
-		found := 0
-		findRepos(context.Background(), root, true, nil, func(string) bool { found++; return true })
-		if found != teams*(repos+repos/3) {
-			b.Fatalf("found %d repositories", found)
-		}
+		})
 	}
 }
