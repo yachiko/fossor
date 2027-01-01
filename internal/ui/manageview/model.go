@@ -57,7 +57,8 @@ type Model struct {
 	actions    []Action
 	keyMap     map[string]int
 	mode       mode
-	pendingIdx int
+	pendingIdx int          // action awaiting text in modeInput
+	confirm    confirmation // open prompt in modeConfirm
 	textInput  textinput.Model
 
 	// Status tab: file panels

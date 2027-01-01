@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 - The status bar no longer shows the discovery spinner as garbage such as `?[38;2;137;179;250m⣾ ?[0m`, and the spinner now keeps animating between discovery results.
 - Typing a branch name in the Branches tab (`n` / `r`) no longer triggers global shortcuts: `q` and digits are entered into the field, `Esc` cancels the input instead of leaving the manage view, and `Tab` / `Ctrl+R` no longer switch tabs or reload.
+- Discarding a file's changes (`x`), deleting an untracked file (`X`), dropping a stash (`d` in the Stash tab) and force-deleting a branch (`D` in the Branches tab) now ask for confirmation, as the docs already said for some of them. The prompt names the target, and only `y` runs the action.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

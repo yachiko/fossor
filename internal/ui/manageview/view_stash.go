@@ -13,6 +13,9 @@ import (
 // viewStash renders the Stash tab (entry list + stash diff).
 func (m *Model) viewStash() string {
 	height := m.contentHeight(2 * sepLines) // top + bottom separators
+	if m.mode == modeConfirm {
+		height--
+	}
 
 	listWidth := m.width / 3
 	if listWidth < 30 {

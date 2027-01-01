@@ -67,8 +67,9 @@ func TestClosedSessionResultsAreIgnored(t *testing.T) {
 func TestDeleteAllowsUntrackedStatusInEitherColumn(t *testing.T) {
 	m := New(nil, git.RepoInfo{Path: "/repo"}, true)
 	m.changes = []git.ChangeInfo{{Unstaged: '?', DestinationPath: "untracked"}}
-	if cmd := m.updateStatus(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("X")}); cmd == nil {
-		t.Fatal("uppercase X did not start deletion for an untracked path")
+	m.updateStatus(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("X")})
+	if m.mode != modeConfirm || m.confirm.target != "untracked" {
+		t.Fatal("uppercase X did not offer deletion for an untracked path")
 	}
 }
 
