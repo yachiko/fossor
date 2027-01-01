@@ -46,7 +46,7 @@ If your repos live under nested directories (e.g. `~/code/<org>/<repo>`), enable
 fossor ~/code --recursive
 ```
 
-Without `--recursive`, only the top level is scanned.
+Without `--recursive`, only the top level is scanned. With it, Fossor does not look inside the repos it finds; see the [CLI reference](../reference/cli.md#recursive-scan).
 
 ## Background Refresh of the Highlighted Repo
 

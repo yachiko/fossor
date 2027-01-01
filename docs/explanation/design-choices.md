@@ -62,6 +62,15 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 - Cons: The header status counts shift while you're still on the main screen.
 - Mitigation: The status bar shows a spinner + count while discovery runs.
 
+## Recursive Scan Stops at Repositories
+
+**Choice**: With `-r`, a directory that contains `.git` is treated as a repository and never searched for more. The scanned directory itself is the only exception.
+
+- Pros: Working trees (`node_modules`, build output, virtual environments) are never walked, and vendored clones and test fixtures don't crowd the table.
+- Cons: Linked worktrees and clones located inside another repository are not listed. Worktrees located next to their repository still are.
+- Why the exception: You pointed at that directory explicitly. A home directory or a folder of clones can itself be a git repository, and stopping there would list only one row.
+- Mitigation: Run `fossor -r` on the outer repository to list what is inside it. There is deliberately no flag to restore nested scanning.
+
 ## Bulk Operation Concurrency Capped at 8
 
 **Choice**: Bulk pull/fetch/switch issue at most 8 in-flight git processes.
@@ -88,11 +97,12 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 
 ## Submodule Handling
 
-**Choice**: Detect submodules and label them in the file list, with submodule-aware diffs. Don't recurse into them.
+**Choice**: Detect submodules and label them in the file list, with submodule-aware diffs. Never list them as repos of their own.
 
 - Pros: Users see their submodules. Diffs make sense (don't try to compute the diff of a submodule pointer as if it were a file).
 - Cons: No bulk actions across submodules.
-- Future: If demand emerges, a `--recursive-submodules` style flag could open the door.
+- Discovery: A recursive scan stops at the superproject and doesn't reach its submodules. When the scanned directory is itself the superproject or lies inside it, Git identifies submodules and Fossor drops them.
+- Future: If demand emerges, submodule support would be a separate feature, not a deeper `-r` scan.
 
 ## Trade-offs Summary
 
@@ -105,6 +115,7 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 | TUI framework       | Bubble Tea                              | Mature reactor model             | Breaking changes occasional  | Stable      |
 | CLI framework       | Cobra                                   | Free `--version` / `--help`      | Binary-size cost             | Stable      |
 | Discovery           | Streaming via channel                   | Live feedback                    | More UI churn                | Stable      |
+| Recursive scan      | Stops at each repo below the root       | Working trees are never walked   | Nested repos not listed      | Stable      |
 | Bulk parallelism    | Capped at 8                             | Predictable on big trees         | Slower on huge networks      | Provisional |
 | Stale-lock recovery | Auto, behind mtime + `lsof` gates       | Self-heals after git crashes     | Requires `lsof` for full safety | Stable    |
 

@@ -63,7 +63,7 @@ func init() {
 		}
 	}
 
-	rootCmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Recursively scan for git repositories")
+	rootCmd.Flags().BoolVarP(&recursive, "recursive", "r", false, "Recursively scan for git repositories, without looking inside the ones found")
 	rootCmd.Flags().BoolVar(&noFetch, "no-fetch", false, "Skip git fetch during discovery")
 	rootCmd.Flags().BoolVar(&noAutoRefresh, "no-auto-refresh", false, "Disable periodic background refresh")
 	rootCmd.Flags().StringVar(&openCmd, "open-cmd", "", "Command to open the selected repo's directory (e.g. 'code', 'cursor'). Falls back to $FOSSOR_OPEN_CMD if unset.")

@@ -22,12 +22,23 @@ If `path` doesn't exist or isn't a directory, Fossor exits with a non-zero statu
 
 | Flag                       | Default | Description                                                                                                                                             |
 | -------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `-r`, `--recursive`        | `false` | Recursively scan for git repositories under `path`. Without this, only direct subdirectories are checked.                                                |
+| `-r`, `--recursive`        | `false` | Recursively scan for git repositories under `path`, without looking inside the ones found. Without this, only direct subdirectories are checked. See [Recursive Scan](#recursive-scan). |
 | `--no-fetch`               | `false` | Skip `git fetch` during discovery. Ahead / behind counts and the cached remote default branch reflect locally cached data.                                |
 | `--no-auto-refresh`        | `false` | Disable the 30-second background refresh of the highlighted repo on the main screen.                                                                     |
 | `--open-cmd <cmd>`         | unset   | Command used to open the selected repo (`o` key on main screen). Falls back to `$FOSSOR_OPEN_CMD` when empty. Hidden from `--help` when neither is set.  |
 | `--version`                | —       | Print the version and exit. Source: `-ldflags` injection at build time, then `debug.ReadBuildInfo()` fallback for `go install`-built binaries.           |
 | `-h`, `--help`             | —       | Print help and exit.                                                                                                                                     |
+
+## Recursive Scan
+
+With `--recursive`, Fossor walks the directories under `path` and stops at each repository it finds:
+
+- A directory that contains a `.git` directory or a regular `.git` file counts as a repository. Fossor does not look inside it, even if Git then rejects it and it is not listed.
+- Clones and linked worktrees located inside another repository are not listed. Linked worktrees located next to their repository are.
+- `path` itself is exempt. If it is a repository, it is listed and the directories below it are still scanned.
+- Submodules are never listed, and symlinked directories are not followed.
+
+No flag changes these rules. To list repositories inside another repository, see [Troubleshooting](troubleshooting.md#a-repo-inside-another-repo-is-not-listed-with--r).
 
 ## Environment Variables
 

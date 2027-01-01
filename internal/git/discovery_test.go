@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -241,6 +242,119 @@ func TestFindReposStreamsCandidatesAndStopsEarly(t *testing.T) {
 	}
 	if len(seen) != 1 {
 		t.Fatalf("candidates after stop = %v, want exactly one", seen)
+	}
+}
+
+// makeDirs creates directories below root, given as slash-separated paths.
+func makeDirs(t *testing.T, root string, dirs ...string) {
+	t.Helper()
+	for _, dir := range dirs {
+		if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(dir)), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// expectRecursiveCandidates checks the exact candidates, in order, as
+// slash-separated paths relative to root.
+func expectRecursiveCandidates(t *testing.T, root string, want ...string) {
+	t.Helper()
+	var got []string
+	if !findRepos(context.Background(), root, true, func(path string) bool {
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got = append(got, filepath.ToSlash(rel))
+		return true
+	}) {
+		t.Error("complete walk reported stop")
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("candidates = %v, want %v", got, want)
+	}
+}
+
+func TestFindReposRecursiveStopsAtRepositories(t *testing.T) {
+	root := t.TempDir()
+	makeDirs(t, root,
+		"zeta/.git",
+		"org/team/deep/.git",
+		"org/app/.git",
+		"org/app/.claude/worktrees/task/.git",
+		"org/app/node_modules/a/b/c/.git",
+		"linked/vendor/clone/.git",
+		"alpha/.git",
+		"plain/src",
+	)
+	if err := os.WriteFile(filepath.Join(root, "linked", ".git"), []byte("gitdir: elsewhere\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	expectRecursiveCandidates(t, root, "alpha", "linked", "org/app", "org/team/deep", "zeta")
+}
+
+func TestFindReposRecursiveDescendsIntoRootRepository(t *testing.T) {
+	root := t.TempDir()
+	makeDirs(t, root, ".git/modules/lib/.git", ".config/tool/.git", "clone/.git", "clone/nested/.git", "dir/other/.git")
+	expectRecursiveCandidates(t, root, ".", ".config/tool", "clone", "dir/other")
+}
+
+// A search-only directory can be tested for .git but not listed, so finding it
+// proves that a repository is recognized without reading its working tree.
+func TestFindReposRecursiveDoesNotReadWorkingTrees(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory permissions")
+	}
+	root := t.TempDir()
+	makeDirs(t, root, "plain/hidden/.git", "repo/.git", "repo/nested/.git", "sibling/.git")
+	for name, mode := range map[string]os.FileMode{"plain": 0000, "repo": 0111} {
+		dir := filepath.Join(root, name)
+		if err := os.Chmod(dir, mode); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0755) })
+	}
+	if _, err := os.ReadDir(filepath.Join(root, "repo")); err == nil {
+		t.Skip("filesystem does not enforce directory permissions")
+	}
+	// The unreadable non-repository is skipped without aborting the walk.
+	expectRecursiveCandidates(t, root, "repo", "sibling")
+}
+
+func TestFindReposRecursiveIgnoresSymlinks(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	makeDirs(t, outside, "repo/.git")
+	makeDirs(t, root, "real/.git", "symlinked-git/inner/.git")
+	for link, target := range map[string]string{
+		"link-to-repo":       filepath.Join(outside, "repo"),
+		"link-to-parent":     outside,
+		"symlinked-git/.git": filepath.Join(outside, "repo", ".git"),
+	} {
+		if err := os.Symlink(target, filepath.Join(root, filepath.FromSlash(link))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A symlinked .git marks no candidate, so the walk continues below it.
+	expectRecursiveCandidates(t, root, "real", "symlinked-git/inner")
+}
+
+func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
+	root := t.TempDir()
+	makeDirs(t, root, "a/.git", "b/.git", "c/.git")
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var seen []string
+	if findRepos(ctx, root, true, func(path string) bool {
+		seen = append(seen, filepath.Base(path))
+		if len(seen) == 2 {
+			cancel()
+		}
+		return true
+	}) {
+		t.Error("canceled walk reported completion")
+	}
+	if !slices.Equal(seen, []string{"a", "b"}) {
+		t.Errorf("candidates = %v, want a and b only", seen)
 	}
 }
 

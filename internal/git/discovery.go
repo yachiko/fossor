@@ -389,6 +389,10 @@ func sendRepo(ctx context.Context, ch chan<- RepoInfo, repo RepoInfo) bool {
 // findRepos passes each worktree candidate physically within root to yield
 // as soon as it is found. It inspects only the filesystem: a .git directory or
 // pointer file marks a candidate. It returns false if yield or ctx stopped it.
+//
+// A recursive walk does not look inside the repositories it finds, so their
+// working trees are never read. Only root is exempt: the caller pointed at it, so
+// its subdirectories are walked even if it is a repository itself.
 func findRepos(ctx context.Context, root string, recursive bool, yield func(string) bool) bool {
 	if recursive {
 		stopped := false
@@ -399,14 +403,23 @@ func findRepos(ctx context.Context, root string, recursive bool, yield func(stri
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			if d.Name() == ".git" && (d.IsDir() || d.Type().IsRegular()) {
-				if !yield(filepath.Dir(path)) {
-					stopped = true
-					return filepath.SkipAll
-				}
-				if d.IsDir() {
-					return filepath.SkipDir
-				}
+			if !d.IsDir() {
+				return nil
+			}
+			if path != root && d.Name() == ".git" {
+				return filepath.SkipDir
+			}
+			// WalkDir reads a directory only after this callback accepts it.
+			info, err := os.Lstat(filepath.Join(path, ".git"))
+			if err != nil || (!info.IsDir() && !info.Mode().IsRegular()) {
+				return nil
+			}
+			if !yield(path) {
+				stopped = true
+				return filepath.SkipAll
+			}
+			if path != root {
+				return filepath.SkipDir
 			}
 			return nil
 		})

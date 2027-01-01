@@ -51,7 +51,9 @@ Walk directory ──► local status workers (8) ──► channel ──► te
                              └──► fetch workers (16) ──► channel ──► tea.Msg
 ```
 
-The walk inspects only the filesystem; a `.git` directory or pointer file marks a candidate, which is handed to a worker immediately. Each local worker calls `Git.GetRepoInfo`, which runs:
+The walk inspects only the filesystem; a `.git` directory or pointer file marks a candidate, which is handed to a worker immediately. A recursive walk tests each directory for `.git` before reading it and does not enter the repositories it finds; only the selected directory is walked even if it is a repository ([rationale](design-choices.md#recursive-scan-stops-at-repositories)).
+
+Each local worker calls `Git.GetRepoInfo`, which runs:
 
 - `git rev-parse --is-inside-work-tree --path-format=absolute --git-dir --git-common-dir --show-superproject-working-tree` (validation, submodule rejection and worktree identity in one process)
 - `git status --porcelain=v2 --branch` (branch, ahead/behind, changes)
