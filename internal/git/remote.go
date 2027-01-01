@@ -57,6 +57,7 @@ func boundRemoteCall(ctx context.Context, limit time.Duration, call string, fn f
 // remoteTarget is a remote that background work may contact.
 type remoteTarget struct {
 	name string
+	host string // empty for a local remote or if unknown
 }
 
 // resolveRemote finds the remote that background work on repo contacts, or
@@ -84,8 +85,12 @@ func lookUpRemote(ctx context.Context, g Git, path, name string) (remoteTarget, 
 	if name == "." {
 		return target, nil
 	}
-	if _, err := g.RemoteURL(ctx, path, name); errors.Is(err, ErrNoSuchRemote) {
+	url, err := g.RemoteURL(ctx, path, name)
+	if errors.Is(err, ErrNoSuchRemote) {
 		return target, err
+	}
+	if err == nil {
+		target.host = remoteHost(url)
 	}
 	return target, nil
 }

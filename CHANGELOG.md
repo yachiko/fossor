@@ -26,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Discovery no longer repeats a fetch it made less than five minutes ago, so reopening Fossor shows verified rows without waiting for the network. `Ahead` / `Behind` can therefore be up to five minutes behind the remote right after launch; `f` / `F` always fetch.
 - Background refreshes run no `git fetch` and no `git ls-remote` for a repository that lacks the remote in question. Its row is verified right away, because there is nothing remote to compare with.
 - Background remote calls give up on an unresponsive remote sooner: a fetch after 30 seconds and the default-branch query after 15 seconds (both were two minutes), and an HTTP(S) transfer as soon as it stays below 1,000 bytes/s for 10 seconds. `f`, `F`, `p` and `P` still have no time limit.
+- Once background calls to a host have timed out twice without a success in between, the scan skips the fetches still queued for that host and marks their rows `remote error`. Previously 40 repositories on an unreachable host kept a scan running for six minutes.
 
 ### Fixed
 - Background fetches name the remote that the checked-out branch tracks (`origin` without an upstream) instead of leaving the choice to Git, so the remote Fossor groups checkouts by, contacts and records is always the same one. `fetch.all` and Git's fallback to a repository's only remote no longer affect them; `f` / `F` still run a plain `git fetch --prune`.

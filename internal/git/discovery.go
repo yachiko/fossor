@@ -54,6 +54,7 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 		var refreshInput chan RepoInfo
 		refreshes := make(chan refreshJob)
 		fetched := make(chan familyFetched)
+		hosts := newHostHealth()
 		var localWG, fetchWG, schedulerWG sync.WaitGroup
 
 		for range localStatusWorkers {
@@ -96,7 +97,7 @@ func Discover(ctx context.Context, opts DiscoveryOptions) <-chan DiscoveryResult
 					for job := range refreshes {
 						outcome := job.outcome
 						if outcome == nil {
-							outcome = fetchFamily(ctx, job.repo, opts.Git, opts.Coordinator, job.confirmation)
+							outcome = fetchFamily(ctx, job.repo, opts.Git, opts.Coordinator, hosts, job.confirmation)
 							select {
 							case fetched <- familyFetched{key: familyKeyOf(job.repo), outcome: outcome}:
 							case <-ctx.Done():
@@ -388,18 +389,27 @@ func dispatchRefreshes(ctx context.Context, input <-chan RepoInfo, fetched <-cha
 // answer, so they hold at most one worker per remote.
 //
 // A repository without the leader's remote needs no fetch, and one without origin
-// no query: there is nothing remote to compare with.
-func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *OperationCoordinator, confirmation *defaultBranchConfirmation) *familyOutcome {
+// no query: there is nothing remote to compare with. A host that hosts reports as
+// unresponsive is not contacted either, which is an error for a fetch.
+func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *OperationCoordinator, hosts *hostHealth, confirmation *defaultBranchConfirmation) *familyOutcome {
 	outcome := &familyOutcome{}
 	var startedAt time.Time
+	var target remoteTarget
 	fetch := func(ctx context.Context) error {
-		target, err := resolveRemote(ctx, g, leader)
+		var err error
+		target, err = resolveRemote(ctx, g, leader)
 		if err != nil {
 			outcome.noFetch = true
 			return nil
 		}
+		if hosts.unresponsive(target.host) {
+			outcome.noFetch = true
+			return &unresponsiveHostError{host: target.host}
+		}
 		startedAt = time.Now()
-		return boundedFetch(ctx, g, leader.Path, target)
+		err = boundedFetch(ctx, g, leader.Path, target)
+		hosts.observe(target.host, err)
+		return err
 	}
 	if coordinator != nil {
 		var ran bool
@@ -421,10 +431,15 @@ func fetchFamily(ctx context.Context, leader RepoInfo, g Git, coordinator *Opera
 			confirmation.checkedAt = leader.DefaultBranchCheckedAt
 			return
 		}
-		if _, err := lookUpRemote(ctx, g, leader.Path, "origin"); err != nil {
-			return
+		origin := target
+		if origin.name != "origin" {
+			var err error
+			if origin, err = lookUpRemote(ctx, g, leader.Path, "origin"); err != nil || hosts.unresponsive(origin.host) {
+				return
+			}
 		}
 		branch, err := boundedDefaultBranchQuery(ctx, g, leader.Path)
+		hosts.observe(origin.host, err)
 		switch {
 		case err == nil && branch != "":
 			confirmation.branch = branch

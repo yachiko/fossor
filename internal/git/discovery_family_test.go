@@ -234,7 +234,7 @@ func TestFamilyLeaderDecidesDefaultBranchQuery(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			g := &discoveryTestGit{remoteDefault: "develop", remoteDefaultErr: tt.remoteErr}
 			start := time.Now()
-			outcome := fetchFamily(context.Background(), tt.leader, g, nil, &defaultBranchConfirmation{})
+			outcome := fetchFamily(context.Background(), tt.leader, g, nil, newHostHealth(), &defaultBranchConfirmation{})
 			got := refreshMember(context.Background(), tt.sibling, g, outcome)
 			if g.remoteDefaultCalls != tt.wantQueries {
 				t.Errorf("queries = %d, want %d", g.remoteDefaultCalls, tt.wantQueries)

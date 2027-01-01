@@ -376,7 +376,7 @@ func TestFindReposRecursiveStopsOnCancellation(t *testing.T) {
 
 // refreshRepo runs a lone checkout's refresh the way a fetch worker does.
 func refreshRepo(ctx context.Context, local RepoInfo, g Git, coordinator *OperationCoordinator) DiscoveryResult {
-	return refreshMember(ctx, local, g, fetchFamily(ctx, local, g, coordinator, &defaultBranchConfirmation{}))
+	return refreshMember(ctx, local, g, fetchFamily(ctx, local, g, coordinator, newHostHealth(), &defaultBranchConfirmation{}))
 }
 
 func TestRefreshRepoOnlyRereadsStatus(t *testing.T) {
