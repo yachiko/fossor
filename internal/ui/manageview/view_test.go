@@ -53,6 +53,14 @@ func TestColorizeDiff(t *testing.T) {
 		}
 	})
 
+	t.Run("lines stay separate and are sanitised", func(t *testing.T) {
+		input := "diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n same\n-old \x1b[2J\n+new \u009b2J\n"
+		want := "\nf\n─── 1:1 \n   1    1   same\n   2      - old ?[2J\n        2 + new ?2J\n   3    3   \n"
+		if got := colorizeDiff(input); got != want {
+			t.Errorf("colorizeDiff() = %q, want %q", got, want)
+		}
+	})
+
 	t.Run("index lines are stripped", func(t *testing.T) {
 		input := "index abc123..def456 100644"
 		got := colorizeDiff(input)
