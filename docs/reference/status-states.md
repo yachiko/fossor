@@ -21,6 +21,8 @@ The `Status` column on the main screen summarizes each repo into one of the stat
 
 While a repository's discovery fetch is still running, its whole row is dimmed while still showing its live status and status colour: local state (branch, changes, non-default) is current, and only Ahead / Behind may change once the fetch lands. Such rows are counted, filterable and fully actionable, including in the manage view and bulk operations; pull, fetch and push perform their own network round-trip and take priority over the pending discovery fetch.
 
+A row is verified once that fetch succeeds. Discovery does not repeat a fetch it made less than five minutes ago, for example in a previous run; such rows are verified right away, and their `Ahead` / `Behind` reflect that earlier fetch. Press `f` or `F` to fetch again.
+
 ## Precedence
 
 When multiple conditions apply, the higher-precedence state wins. From most → least urgent:

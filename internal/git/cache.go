@@ -8,6 +8,9 @@ import (
 	"sync/atomic"
 )
 
+// cacheVersion changes only when older entries would be misread. Added RepoInfo
+// fields need no bump if their zero value is safe, as for LastFetchedAt: a row
+// without it is fetched.
 const cacheVersion = 2
 
 // CacheDir is overrideable by tests. An empty value uses the user's cache dir.

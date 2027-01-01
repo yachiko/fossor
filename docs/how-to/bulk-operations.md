@@ -30,7 +30,7 @@ Per-repo defaults are detected from `refs/remotes/origin/HEAD`. Repos with uncom
 
 ## Skip the Initial Fetch
 
-By default, discovery fetches every repo so the `Ahead` / `Behind` counts are fresh. On a directory of 200 repos this can take a minute or more. To start instantly with cached refs:
+By default, discovery fetches every repo it has not fetched in the last five minutes so the `Ahead` / `Behind` counts are fresh. On a directory of 200 repos this can take a minute or more. To start instantly with cached refs:
 
 ```bash
 fossor ~/code --no-fetch

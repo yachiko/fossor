@@ -449,8 +449,8 @@ func TestDiscoverSupersededFamilyIsSkipped(t *testing.T) {
 	<-userDone
 
 	for _, path := range paths {
-		if got, ok := terminals[path]; !ok || !got.Skipped || got.Revision == 0 || got.CoordinatorKey != g.familyKey {
-			t.Errorf("%s: result = %#v (present %v), want skipped with revision and key", path, got, ok)
+		if got, ok := terminals[path]; !ok || !got.Skipped || got.Revision == 0 || got.CoordinatorKey != g.familyKey || !got.Repo.LastFetchedAt.IsZero() {
+			t.Errorf("%s: result = %#v (present %v), want skipped with revision and key, without a fetch record", path, got, ok)
 		}
 	}
 	if len(g.fetched) != 0 || len(g.refreshed) != 0 {
@@ -464,7 +464,7 @@ func TestDispatchRefreshesRetriesAfterSkippedFamily(t *testing.T) {
 	input := make(chan RepoInfo)
 	fetched := make(chan familyFetched)
 	jobs := make(chan refreshJob)
-	go dispatchRefreshes(ctx, input, fetched, jobs)
+	go dispatchRefreshes(ctx, input, fetched, jobs, nil)
 	key := familyKey{coordinator: "/family", remote: "origin"}
 
 	input <- RepoInfo{Path: "/a", CommonGitDir: "/family"}
