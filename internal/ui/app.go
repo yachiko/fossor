@@ -177,7 +177,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 					// Local status is fresh; only ahead/behind await the fetch.
 					a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Checking)
 				}
-				a.updateManageVerification(msg.Repo.Path)
+				a.syncManageWithRow(msg.Repo.Path)
 			} else if !a.noFetch {
 				a.refreshTotal++
 			}
@@ -199,7 +199,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			} else {
 				a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Verified)
 			}
-			a.updateManageVerification(msg.Repo.Path)
+			a.syncManageWithRow(msg.Repo.Path)
 		}
 		if a.localDone {
 			a.mainScreen.SetProgress(a.refreshStatus())
@@ -237,7 +237,9 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		a.manageSession++
 		manageCtx, cancelManage := context.WithCancel(a.appCtx)
 		a.cancelManage = cancelManage
-		fm := manageview.NewWithCoordinator(a.git, msg.Repo, a.mainScreen.Verification(msg.Repo.Path).Actionable(), a.coordinator, a.manageSession)
+		// The row may have been confirmed since the key press captured msg.Repo.
+		repo := msg.Repo.KeepConfirmedDefault(a.mainScreen.Repo(msg.Repo.Path))
+		fm := manageview.NewWithCoordinator(a.git, repo, a.mainScreen.Verification(msg.Repo.Path).Actionable(), a.coordinator, a.manageSession)
 		fm.SetContext(manageCtx, a.manageSession)
 		fm.SetSize(a.width, a.height)
 		a.manageModel = &fm
@@ -263,15 +265,18 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Source == common.RepoUpdateUserAction {
 			a.userUpdateDiscovery[msg.Repo.Path] = a.discoveryGeneration
 		}
-		a.mainScreen.UpdateRepo(msg.Repo)
+		// The update was read locally, possibly before discovery confirmed the
+		// default branch, so it is merged with the row as it is now.
+		repo := msg.Repo.KeepConfirmedDefault(a.mainScreen.Repo(msg.Repo.Path))
+		a.mainScreen.UpdateRepo(repo)
 		if msg.RemoteError {
 			a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.RemoteError)
 		} else if msg.Verified {
 			a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Verified)
 		}
 		if a.manageModel != nil && a.manageModel.Repo.Path == msg.Repo.Path {
-			a.manageModel.UpdateRepo(msg.Repo)
-			a.updateManageVerification(msg.Repo.Path)
+			a.manageModel.UpdateRepo(repo)
+			a.syncManageWithRow(msg.Repo.Path)
 		}
 		return a, nil
 
@@ -384,8 +389,11 @@ func (a *App) startDiscovery() tea.Cmd {
 	return waitForDiscovery(ch, a.discoveryGeneration)
 }
 
-func (a *App) updateManageVerification(path string) {
+// syncManageWithRow passes what the row at path knows about the remote, its
+// verification and confirmed default branch, on to the manage view showing it.
+func (a *App) syncManageWithRow(path string) {
 	if a.manageModel != nil && a.manageModel.Repo.Path == path {
+		a.manageModel.UpdateRepo(a.manageModel.Repo.KeepConfirmedDefault(a.mainScreen.Repo(path)))
 		a.manageModel.SetVerified(a.mainScreen.Verification(path).Actionable())
 	}
 }

@@ -89,12 +89,13 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			m.setOwnStatus("refresh: " + msg.err.Error())
 			return true, nil
 		}
-		m.Repo = msg.repo
+		m.Repo = msg.repo.KeepConfirmedDefault(m.Repo)
+		repo := m.Repo
 		if msg.verified || msg.remoteError {
 			m.verified = msg.verified
 		}
 		return true, func() tea.Msg {
-			return common.RepoUpdatedMsg{Repo: msg.repo, Verified: msg.verified, RemoteError: msg.remoteError, Source: common.RepoUpdateUserAction}
+			return common.RepoUpdatedMsg{Repo: repo, Verified: msg.verified, RemoteError: msg.remoteError, Source: common.RepoUpdateUserAction}
 		}
 	case changesLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.changesRequest) {

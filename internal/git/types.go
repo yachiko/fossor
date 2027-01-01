@@ -91,6 +91,26 @@ func (r RepoInfo) fetchRemote() string {
 	return remote
 }
 
+// KeepConfirmedDefault returns r, a fresh local read of a checkout, with the
+// default branch of its previous row carried over if that one was confirmed
+// against the remote. Local detection relies on refs that can be missing or
+// stale, so it must not replace a confirmed value; only a newer confirmation in
+// r does. Status is recomputed for the kept branch, except that an error row
+// stays an error row. A zero previous row leaves r unchanged.
+func (r RepoInfo) KeepConfirmedDefault(previous RepoInfo) RepoInfo {
+	if previous.DefaultBranch == "" || previous.DefaultBranchCheckedAt.IsZero() ||
+		r.DefaultBranchCheckedAt.After(previous.DefaultBranchCheckedAt) {
+		return r
+	}
+	r.DefaultBranch = previous.DefaultBranch
+	r.DefaultBranchCheckedAt = previous.DefaultBranchCheckedAt
+	// computeStatus ignores Error, so an error row keeps its status.
+	if r.Error == nil {
+		r.Status = computeStatus(r)
+	}
+	return r
+}
+
 // CommitInfo represents a single commit.
 type CommitInfo struct {
 	Hash    string
