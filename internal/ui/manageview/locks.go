@@ -15,6 +15,12 @@ import (
 // too: a leftover lock can be what keeps a repo from being verified.
 const lockKey = "L"
 
+// Both are notices: see status.go.
+const (
+	lockScanNotice   = "looking for lock files..."
+	locksFoundNotice = "lock files found: press " + lockKey + " on the Status tab to review them"
+)
+
 type locksFoundMsg struct {
 	locks   []git.LockFile
 	err     error
@@ -33,25 +39,29 @@ func (m *Model) findLocks() tea.Cmd {
 	ctx, path := m.ctx, m.Repo.Path
 	m.locksRequest++
 	request, session := m.locksRequest, m.sessionID
-	m.statusMsg = "looking for lock files..."
+	m.clearMessage() // it would hide the notice
+	m.notice = lockScanNotice
 	return func() tea.Msg {
 		locks, err := git.FindLocks(ctx, path)
-		return locksFoundMsg{locks: locks, err: err, session: session, path: path, request: request}
+		return locksFoundMsg{locks: locks, err: loadError(ctx, err), session: session, path: path, request: request}
 	}
 }
 
 func (m *Model) handleLocksFound(msg locksFoundMsg) {
+	m.notice = ""
+	if msg.err != nil {
+		m.reportLoadError("lock files", msg.err)
+		return
+	}
+	m.dropLoadError("lock files")
 	switch {
-	case msg.err != nil:
-		m.statusMsg = "lock files: " + msg.err.Error()
 	case len(msg.locks) == 0:
-		m.statusMsg = "no lock files found"
+		m.notify("no lock files found")
 	case m.mode != modeNormal || m.activeTab != TabStatus || m.running != "":
 		// The user moved on during the scan. A prompt now would take a key meant
 		// for something else as its answer, or offer the lock of a running action.
-		m.statusMsg = "lock files found: press " + lockKey + " on the Status tab to review them"
+		m.notice = locksFoundNotice
 	default:
-		m.statusMsg = ""
 		m.askConfirm(lockConfirmation(msg.locks, time.Now()))
 	}
 }

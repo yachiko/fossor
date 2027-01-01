@@ -47,6 +47,8 @@ Each removed lock is appended to `~/.cache/fossor/debug.log` with the repo path,
 
 The result line of the manage view shows what `git` said, up to 4 lines; `(+N lines)` means there was more. To read all of it, run the command in the repo yourself.
 
+When loading something fails instead, a list or diff shows the error in its place, also up to 4 lines. What has no place of its own (the repository's state, its remote, the staged diff of the commit editor, the search for lock files) is reported on the status line for 3 seconds, in the line that explains it best. If there were more lines, all of them go to the result line, unless that shows a failed action.
+
 When it says only `exit status N`, the action had the terminal and `git` printed the reason there. This applies to pull, push, fetch, submodule update, commit and `rebase -i`.
 
 `discard <file>: restoring … would overwrite …; nothing was done` means that another file or directory now has the place of the file or of one of its parent directories. Fossor does not delete it. Move it away, then discard again. The same message appears when a file was renamed into a directory with its old name, as in `a` to `a/b`; undo such a rename in a terminal.

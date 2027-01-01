@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -340,5 +341,28 @@ func TestOpenManageViewReloadsBranchesForNewDefaultBranch(t *testing.T) {
 	cmd()
 	if len(g.asked) != 2 || g.asked[1] != "develop" {
 		t.Errorf("loads = %q", g.asked)
+	}
+}
+
+// The application's timer carries no identity, so the view has to know whose
+// message is on display.
+func TestStaleStatusClearKeepsTheManageViewsMessage(t *testing.T) {
+	a := NewApp(nil, "", false, true, true, "")
+	a.width, a.height = 120, 40
+	a.Update(common.SwitchToManageMsg{Repo: git.RepoInfo{Path: "/repo", Changes: 1}})
+	a.manageModel.SetVerified(true)
+
+	a.Update(common.StatusMsg{Text: "fetch other: done", AutoClear: true})
+	a.Update(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("c")})
+	a.Update(tea.KeyMsg{Type: tea.KeyCtrlD})
+	a.Update(common.StatusClearMsg{})
+	if view := a.View(); !strings.Contains(view, "commit: empty message") {
+		t.Fatalf("the clear of an older message removed the view's own:\n%s", view)
+	}
+
+	a.Update(common.StatusMsg{Text: "fetch other: done", AutoClear: true})
+	a.Update(common.StatusClearMsg{})
+	if view := a.View(); strings.Contains(view, "fetch other") {
+		t.Fatalf("the application's own message was not cleared:\n%s", view)
 	}
 }

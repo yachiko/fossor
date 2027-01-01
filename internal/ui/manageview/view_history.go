@@ -2,8 +2,6 @@ package manageview
 
 import (
 	"strings"
-
-	"github.com/yachiko/fossor/internal/git"
 )
 
 // viewHistory renders the History tab (scrollable commit log).
@@ -17,7 +15,7 @@ func (m *Model) viewHistory() string {
 
 	var content string
 	if m.commitsErr != nil {
-		content = errorStyle.Render("  " + git.Sanitize(m.commitsErr.Error()) + " (ctrl+r to retry)\n")
+		content = m.listError(m.commitsErr, height)
 	} else if !m.commitsLoaded {
 		content = "  Loading commits...\n"
 	} else {

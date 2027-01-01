@@ -55,7 +55,7 @@ func (m *Model) setStashes(stashes []git.StashInfo) {
 		return
 	}
 	m.closeConfirm()
-	m.statusMsg = "stash list reloaded: drop cancelled"
+	m.notify("stash list reloaded: drop cancelled")
 }
 
 func stashLabel(s git.StashInfo) string { return s.Ref + ": " + s.Message }

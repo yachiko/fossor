@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -731,5 +732,50 @@ func TestBackgroundGitCannotPromptAndTimesOut(t *testing.T) {
 	}
 	if strings.TrimSpace(string(got)) != "0" {
 		t.Errorf("SSH saw %q, want GIT_TERMINAL_PROMPT=0 and no controlling terminal", got)
+	}
+}
+
+func TestGetChangesReadsEveryKindOfRecord(t *testing.T) {
+	dir := setupTestRepo(t)
+	git := func(args ...string) {
+		t.Helper()
+		if out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	write := func(name, content string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("a file", "base\n")
+	write("old name", strings.Repeat("moved\n", 20))
+	git("add", "-A")
+	git("commit", "-m", "base")
+	git("branch", "side")
+	write("a file", "ours\n")
+	git("commit", "-am", "ours")
+	git("switch", "side")
+	write("a file", "theirs\n")
+	git("commit", "-am", "theirs")
+	write("stashed", "x")
+	git("stash", "-u")
+	git("config", "status.showStash", "true") // adds a header
+	_ = exec.Command("git", "-C", dir, "merge", "-").Run()
+	git("mv", "old name", "new name")
+	write("un tracked", "x")
+
+	changes, err := NewExecGit().GetChanges(context.Background(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []ChangeInfo{
+		{Staged: 'R', Unstaged: ' ', SourcePath: "old name", DestinationPath: "new name"},
+		{Staged: 'U', Unstaged: 'U', DestinationPath: "a file"},
+		{Staged: '?', Unstaged: '?', DestinationPath: "un tracked"},
+	}
+	if !slices.Equal(changes, want) {
+		t.Errorf("changes = %+v, want %+v", changes, want)
 	}
 }

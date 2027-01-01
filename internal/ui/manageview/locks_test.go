@@ -55,8 +55,8 @@ func scan(t *testing.T, m *Model) {
 	if m.mode != modeNormal {
 		t.Fatal("L opened a prompt before the scan finished")
 	}
-	if handled, next := m.HandleInternalMsg(cmd()); !handled || next != nil {
-		t.Fatalf("scan result: handled = %v, next = %v", handled, next)
+	if handled, next := m.HandleInternalMsg(cmd()); !handled || (next != nil) != m.statusIsOwn {
+		t.Fatalf("scan result: handled = %v, next = %v", handled, next) // only a message needs a timer
 	}
 }
 
@@ -166,8 +166,8 @@ func TestLockScanDoesNotInterruptOtherInput(t *testing.T) {
 		move(m)
 		before := m.mode
 		m.HandleInternalMsg(cmd())
-		if m.mode != before || m.confirm.verb == "Remove 1 lock" || !strings.Contains(m.statusMsg, "press L") {
-			t.Errorf("%s: mode = %d, status = %q", name, m.mode, m.statusMsg)
+		if m.mode != before || m.confirm.verb == "Remove 1 lock" || !strings.Contains(m.statusText(), "press L") {
+			t.Errorf("%s: mode = %d, status = %q", name, m.mode, m.statusText())
 		}
 	}
 }

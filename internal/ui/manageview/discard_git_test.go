@@ -267,7 +267,6 @@ func TestDiscardLosesNothingThatIsInTheWay(t *testing.T) {
 		{"rename's new path is now a directory", `git mv sel.txt new.txt; rm new.txt; mkdir new.txt; echo mine > new.txt/f`, "new.txt", `"new.txt" is a directory`},
 		{"link at the new file's parent", `mkdir a; echo mine > a/f; git add a/f; mv a b; ln -s b a`, "a/f", `"a" replaced the directory of "a/f"`},
 		{"link at the rename's new parent", `mkdir a; git mv sel.txt a/f; mv a b; ln -s b a`, "a/f", `"a" replaced the directory of "a/f"`},
-		{"nested repository added by accident", `git init -q nested; git -C nested -c user.name=t -c user.email=t@t commit -q --allow-empty -m x; git add nested 2>/dev/null; echo mine > nested/f`, "nested", `"nested" is a directory`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			m, sh := discardRepo(t)
@@ -302,7 +301,7 @@ func TestDiscardRefusesAConflict(t *testing.T) {
 		if c, _ := m.selectedChange(); string([]byte{c.Staged, c.Unstaged}) != status {
 			t.Fatalf("setup made %+v, want %q", c, status)
 		}
-		if cmd := m.Update(runeKey('x')); cmd != nil || m.mode != modeNormal {
+		if m.Update(runeKey('x')); m.running != "" || m.mode != modeNormal {
 			t.Error("a conflict was offered for discarding")
 		}
 		assertShown(t, m.View(), "conflict: ")
@@ -334,10 +333,12 @@ func TestDiscardNeverEntersASubmodule(t *testing.T) {
 		t.Error("a submodule was offered for discarding")
 	}
 
-	// Without its .gitmodules entry, it is listed like a file.
+	// Without its .gitmodules entry, it is still one.
 	sh(`git rm -q --cached .gitmodules; mv .gitmodules saved`)
 	selectChange(t, m, "sub")
-	assertShown(t, press(t, m, "xy"), `would overwrite "sub"`, "nothing was done")
+	if cmd := m.Update(runeKey('x')); cmd != nil || m.mode != modeNormal {
+		t.Error("a submodule without a .gitmodules entry was offered for discarding")
+	}
 	sh(`mv saved .gitmodules; git add .gitmodules`)
 	assertSameState(t, repoState(t, m.Repo.Path), before)
 	if got := sh(`git -C sub rev-parse HEAD`); got != head {

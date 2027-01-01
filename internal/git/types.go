@@ -81,7 +81,9 @@ type ChangeInfo struct {
 	Unstaged        byte   // second char of porcelain status
 	SourcePath      string // raw pre-rename path; empty unless this is a rename/copy
 	DestinationPath string // raw current path; the primary path for single-path operations
-	IsSubmodule     bool
+	// IsSubmodule is set for every nested repository that is in the index or the
+	// working tree, whether or not .gitmodules mentions it.
+	IsSubmodule bool
 }
 
 // Pathspecs returns raw paths affected by this change. Renames and copies need
@@ -109,6 +111,8 @@ type StashInfo struct {
 // branch. With a ComparisonError, Ahead, Behind and Merged are unavailable; the
 // rest of the branch list remains usable.
 type BranchInfo struct {
+	// Name is the raw name, like paths in ChangeInfo: it is passed to Git. It may
+	// contain C1 controls and malformed UTF-8, so Sanitize it for display only.
 	Name            string
 	IsCurrent       bool
 	Merged          bool // everything in it is also in the default branch

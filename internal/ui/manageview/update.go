@@ -14,6 +14,11 @@ import (
 )
 
 func (m *Model) Update(msg tea.Msg) tea.Cmd {
+	cmd := m.update(msg)
+	return tea.Batch(cmd, m.statusTimer())
+}
+
+func (m *Model) update(msg tea.Msg) tea.Cmd {
 	switch m.mode {
 	case modeConfirm:
 		return m.updateConfirm(msg)
@@ -28,7 +33,17 @@ func (m *Model) Update(msg tea.Msg) tea.Cmd {
 
 // HandleInternalMsg processes internal messages. Returns true if handled.
 func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
+	handled, cmd := m.handleInternalMsg(msg)
+	return handled, tea.Batch(cmd, m.statusTimer())
+}
+
+func (m *Model) handleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	switch msg := msg.(type) {
+	case statusExpiredMsg:
+		if msg.session == m.sessionID && msg.seq == m.statusSeq {
+			m.clearMessage()
+		}
+		return true, nil
 	case remoteOperationReadyMsg:
 		if msg.session != m.sessionID {
 			msg.release()
@@ -59,7 +74,7 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		}
 		return true, m.refreshAfterAction()
 	case locksFoundMsg:
-		if m.matchesRequest(msg.session, msg.path, msg.request, m.locksRequest) {
+		if m.matchesRequest(msg.session, msg.path, msg.request, m.locksRequest) && !errors.Is(msg.err, context.Canceled) {
 			m.handleLocksFound(msg)
 		}
 		return true, nil
@@ -71,6 +86,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case stashInfoMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.stashRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		m.stashErr = msg.err
 		m.setStashes(msg.stashes)
@@ -85,10 +103,14 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.repoRequest) {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		if msg.err != nil {
-			m.statusMsg = "refresh: " + msg.err.Error()
+			m.reportLoadError("refresh", msg.err)
 			return true, nil
 		}
+		m.dropLoadError("refresh")
 		reload := m.UpdateRepo(msg.repo)
 		if msg.verified || msg.remoteError {
 			m.verified = msg.verified
@@ -99,6 +121,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 	case changesLoadedMsg:
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.changesRequest) {
 			return true, nil
+		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
 		}
 		m.changesErr = msg.err
 		if msg.err != nil {
@@ -138,6 +163,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.commitsRequest) {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		m.commitsErr = msg.err
 		if msg.err != nil {
 			m.commitsLoaded = false
@@ -153,10 +181,14 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.remoteRequest) {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		if msg.err != nil {
-			m.statusMsg = "remote: " + msg.err.Error()
+			m.reportLoadError("remote", msg.err)
 			return true, nil
 		}
+		m.dropLoadError("remote")
 		m.remote = msg.remote
 		return true, nil
 	case stashDiffLoadedMsg:
@@ -180,6 +212,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 		if !m.matchesRequest(msg.session, msg.path, msg.request, m.branchesRequest) {
 			return true, nil
 		}
+		if errors.Is(msg.err, context.Canceled) {
+			return true, nil // the view is closing; nothing failed
+		}
 		m.branchesErr = msg.err
 		if msg.err != nil {
 			m.branchesLoaded = false
@@ -197,9 +232,10 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 			return true, nil // the view is closing; nothing failed
 		}
 		if msg.err != nil {
-			m.statusMsg = "staged diff: " + msg.err.Error()
+			m.reportLoadError("staged diff", msg.err)
 			return true, nil
 		}
+		m.dropLoadError("staged diff")
 		showDiff(&m.commitDiffView, msg.content)
 		return true, nil
 	}
@@ -209,6 +245,9 @@ func (m *Model) HandleInternalMsg(msg tea.Msg) (bool, tea.Cmd) {
 // refreshAfterAction reloads everything an action may have changed, and drops
 // the results of loads that started before it ended.
 func (m *Model) refreshAfterAction() tea.Cmd {
+	if m.notice == locksFoundNotice {
+		m.notice = "" // it may have been the lock of that action
+	}
 	cmds := []tea.Cmd{m.refreshRepo(), m.refreshStash(), m.loadChanges()}
 	m.commitsRequest++
 	m.branchesRequest++
@@ -518,9 +557,7 @@ func (m *Model) updateBranches(msg tea.KeyMsg) tea.Cmd {
 
 // updateBranchInput handles everything while a branch name is being typed.
 func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
-	if text, ok := pastedText(msg); ok {
-		msg = tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(firstLine(text)), Paste: true}
-	}
+	msg = singleLinePaste(msg)
 	kmsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		var cmd tea.Cmd
@@ -563,6 +600,19 @@ func (m *Model) updateBranchInput(msg tea.Msg) tea.Cmd {
 	var c tea.Cmd
 	m.branchInput, c = m.branchInput.Update(msg)
 	return c
+}
+
+func pasteMsg(text string) tea.Msg {
+	return tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune(text), Paste: true}
+}
+
+// singleLinePaste reduces a paste to its first line, for inputs that have only
+// one. Other messages are returned as they are.
+func singleLinePaste(msg tea.Msg) tea.Msg {
+	if text, ok := pastedText(msg); ok {
+		return pasteMsg(firstLine(text))
+	}
+	return msg
 }
 
 // pastedText returns the text of a paste. One made by the terminal is a single
@@ -611,7 +661,7 @@ func (m *Model) branchGone(name, action string) bool {
 	if m.branchesErr != nil || branchIndex(m.branches, name) >= 0 {
 		return false
 	}
-	m.statusMsg = "branch " + name + " no longer exists: " + action + " cancelled"
+	m.notify("branch " + name + " no longer exists: " + action + " cancelled")
 	return true
 }
 
@@ -673,6 +723,10 @@ func (m *Model) moveStashCursor(delta int) tea.Cmd {
 }
 
 func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
+	if text, ok := pastedText(msg); ok {
+		// The editor would make two line breaks of CRLF.
+		msg = pasteMsg(strings.ReplaceAll(text, "\r\n", "\n"))
+	}
 	kmsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		var cmd tea.Cmd
@@ -688,7 +742,7 @@ func (m *Model) updateCommit(msg tea.Msg) tea.Cmd {
 	case "ctrl+d":
 		message := strings.TrimSpace(m.commitInput.Value())
 		if message == "" {
-			m.statusMsg = "commit: empty message"
+			m.notify("commit: empty message")
 			return nil
 		}
 		m.mode = modeNormal
@@ -716,7 +770,10 @@ func (m *Model) openActionInput(idx int) tea.Cmd {
 	return m.textInput.Cursor.BlinkCmd()
 }
 
+// updateInput handles everything while the input of an action is open: a branch
+// or a commit, so a single line.
 func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
+	msg = singleLinePaste(msg)
 	kmsg, ok := msg.(tea.KeyMsg)
 	if !ok {
 		var cmd tea.Cmd
@@ -734,7 +791,7 @@ func (m *Model) updateInput(msg tea.Msg) tea.Cmd {
 		m.mode = modeNormal
 		m.textInput.Blur()
 		if input == "" && action.Key == "k" {
-			m.statusMsg = action.Name + ": input required"
+			m.notify(action.Name + ": input required")
 			return nil
 		}
 		return m.executeAction(action, input)

@@ -91,7 +91,7 @@ Earlier versions removed locks older than 5 seconds with no holder per `lsof`, t
 
 ## Submodule Handling
 
-**Choice**: Detect submodules and label them in the file list, with submodule-aware diffs. Don't recurse into them.
+**Choice**: Detect submodules and label them in the file list, with submodule-aware diffs. Don't recurse into them. Nested repositories that `.gitmodules` does not mention are treated the same way.
 
 - Pros: Users see their submodules. Diffs make sense (don't try to compute the diff of a submodule pointer as if it were a file).
 - Cons: No bulk actions across submodules.

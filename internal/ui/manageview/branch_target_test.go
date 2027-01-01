@@ -50,8 +50,9 @@ func TestBranchActionsKeepTheirTargetWhenTheListIsReordered(t *testing.T) {
 			m.Update(tc.open)
 			reloadBranches(&m, "main", "other")
 			typeText(&m, tc.text)
-			if got := execArgs(t, &m, m.Update(tc.accept)); got != nil {
-				t.Fatalf("ran %q for a branch that is gone", got)
+			m.Update(tc.accept) // its command ends the message
+			if calls := *m.Git.(fakeStashGit).calls; m.running != "" || len(calls) != 0 {
+				t.Fatalf("ran %q %q for a branch that is gone", m.running, calls)
 			}
 			if m.branchInputMode || m.mode != modeNormal {
 				t.Fatal("the input or prompt stayed open")
