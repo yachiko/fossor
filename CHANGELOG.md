@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The main screen uses the full height of the terminal: the key help sits on the last line and the table shows one more row. Resizing keeps the selected row in view.
 - Lines of the main screen no longer wrap and push the table out of place in terminals narrower than about 76 columns, or with long worktree group names at any width. As the terminal narrows, `Branch` shrinks first, then `Changes`, `Ahead`, `Behind` and `Branch` disappear; the name and the status stay. Names with wide or combining characters no longer shift the columns after them.
 - `Scan complete` and other informational messages no longer replace an error that is still being displayed; the latest one appears once the error clears. A newer error is shown at once.
+- The status bar shows that a scan is running from the first frame on, instead of staying empty until the first repo is found.
 
 ### Added
 - `CONTRIBUTING.md`, `SECURITY.md`, `CHANGELOG.md`.

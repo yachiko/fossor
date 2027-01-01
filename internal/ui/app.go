@@ -360,6 +360,9 @@ func (a *App) startDiscovery() tea.Cmd {
 		CachedRepos: cachedRepos,
 	}
 
+	// The first result can take a while on a large tree or a slow disk.
+	a.updateProgress()
+
 	ch := git.Discover(ctx, opts)
 	return waitForDiscovery(ch, a.discoveryGeneration)
 }
