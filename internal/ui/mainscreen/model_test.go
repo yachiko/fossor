@@ -223,3 +223,18 @@ func TestSelectionFollowsWorktreeHeader(t *testing.T) {
 		t.Fatalf("cursor = %d row = %#v, want header at 1", m.cursor, rows[m.cursor])
 	}
 }
+
+func TestDescendingSortKeepsTiedRowsInPlace(t *testing.T) {
+	m := New(nil, "", "")
+	for _, name := range []string{"a", "b", "c"} {
+		m.UpdateRepo(git.RepoInfo{Name: name, Path: "/repos/" + name, Status: git.StatusBehind})
+	}
+	m.toggleSort(SortStatus)
+	m.toggleSort(SortStatus)
+	for range 3 {
+		m.UpdateRepo(git.RepoInfo{Name: "b", Path: "/repos/b", Status: git.StatusBehind})
+		if m.Repos[0].Name != "a" || m.Repos[1].Name != "b" || m.Repos[2].Name != "c" {
+			t.Fatalf("rows with equal status were reordered: %v", m.Repos)
+		}
+	}
+}

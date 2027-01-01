@@ -525,6 +525,9 @@ func (m *Model) cycleFilter() {
 func (m *Model) sortRepos() {
 	sort.SliceStable(m.Repos, func(i, j int) bool {
 		a, b := m.Repos[i], m.Repos[j]
+		if !m.sortAsc {
+			a, b = b, a
+		}
 		var less bool
 		switch m.sortCol {
 		case SortName:
@@ -539,9 +542,6 @@ func (m *Model) sortRepos() {
 			less = a.Changes < b.Changes
 		case SortStatus:
 			less = a.Status < b.Status
-		}
-		if !m.sortAsc {
-			return !less
 		}
 		return less
 	})
