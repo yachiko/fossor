@@ -83,7 +83,7 @@ Explains *why* Fossor adopts its current patterns and rejects alternatives.
 
 ## Recursive Scan Stops at Repositories
 
-**Choice**: With `-r`, a directory that contains `.git` is treated as a repository and never searched for more. The scanned directory itself is the only exception.
+**Choice**: With `-r`, a directory that contains a [usable `.git`](../reference/cli.md#recursive-scan) is treated as a repository and never searched for more. The scanned directory itself is the only exception.
 
 - Pros: Working trees (`node_modules`, build output, virtual environments) are never walked, and vendored clones and test fixtures don't crowd the table.
 - Cons: Linked worktrees and clones located inside another repository are not listed. Worktrees located next to their repository still are.

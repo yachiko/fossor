@@ -14,7 +14,7 @@ fossor [path] [flags]
 
 | Name   | Default                | Description                                              |
 | ------ | ---------------------- | -------------------------------------------------------- |
-| `path` | current directory      | Directory containing git repositories to scan.           |
+| `path` | current directory      | Directory containing git repositories to scan. May be a symbolic link; see [Symbolic Links](#symbolic-links). |
 
 If `path` doesn't exist or isn't a directory, Fossor exits with a non-zero status and a message.
 
@@ -33,12 +33,20 @@ If `path` doesn't exist or isn't a directory, Fossor exits with a non-zero statu
 
 With `--recursive`, Fossor walks the directories under `path` and stops at each repository it finds:
 
-- A directory that contains a `.git` directory or a regular `.git` file counts as a repository. Fossor does not look inside it, even if Git then rejects it and it is not listed.
+- A directory counts as a repository if it contains a `.git` directory with a `HEAD` and objects, or a `.git` file that points to a Git directory. Fossor does not look inside it.
+- An empty or incomplete `.git` directory, a `.git` file whose target is missing and a symlinked `.git` do not count. Such a directory is searched like any other.
 - Clones and linked worktrees located inside another repository are not listed. Linked worktrees located next to their repository are.
 - `path` itself is exempt. If it is a repository, it is listed and the directories below it are still scanned.
-- Submodules are never listed, and symlinked directories are not followed.
+- Submodules are never listed.
 
 No flag changes these rules. To list repositories inside another repository, see [Troubleshooting](troubleshooting.md#a-repo-inside-another-repo-is-not-listed-with--r).
+
+## Symbolic Links
+
+These rules apply with and without `--recursive`:
+
+- If `path` is a symbolic link to a directory, that directory is scanned. The table shows the paths as you gave them, not the link's target.
+- Symlinked directories below `path` are not followed, because they can lead out of the tree or back into it. To list such a repo, scan the directory that contains it.
 
 ## Environment Variables
 

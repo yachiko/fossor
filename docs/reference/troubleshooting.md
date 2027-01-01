@@ -47,7 +47,7 @@ A recursive scan does not look inside the repositories it finds, so clones and l
 fossor ~/code/app -r
 ```
 
-If repos are missing below a directory that isn't a working repository, check it for a leftover `.git` directory or file, which also stops the scan there.
+An empty or dangling `.git` left in a plain directory doesn't hide the repos below it. A `.git` directory that still has its `HEAD` and objects does, even if Git rejects it because it is damaged otherwise. Remove or repair it.
 
 Submodules are never listed. See the [CLI reference](cli.md#recursive-scan) for the exact rules.
 

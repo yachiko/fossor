@@ -39,6 +39,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Fossor processes running at the same time no longer discard each other's cached rows. Each scanned directory now has its own cache file; an existing `repositories.json` is imported and removed.
 - Starting Fossor with another spelling of a scanned directory, such as a symbolic link to it, shows its cached rows at once instead of an empty table.
 - A cache written by a newer version of Fossor is no longer overwritten.
+- `fossor -r <path>` finds repositories when `<path>` is a symbolic link to a directory. Previously it listed nothing.
+- An empty or dangling `.git` in a plain directory no longer makes `-r` skip the repositories below it. If the directory is located inside a repository, it is also no longer listed with that repository's status. A `.git` file with unusable content no longer produces an error row.
 
 ### Security
 - Pinned every third-party GitHub Action to a full commit SHA (with the major version in a trailing comment) so a compromise of `actions/checkout`, `actions/setup-go`, `goreleaser/goreleaser-action`, or `golangci/golangci-lint-action` can't silently land in CI via a moved tag. Dependabot will keep the SHAs current.

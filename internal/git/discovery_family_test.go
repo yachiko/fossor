@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -76,7 +75,7 @@ func makeCheckouts(t *testing.T, root, prefix string, n int) []string {
 	paths := make([]string, n)
 	for i := range paths {
 		paths[i] = filepath.Join(root, fmt.Sprintf("%s-%02d", prefix, i))
-		if err := os.MkdirAll(filepath.Join(paths[i], ".git"), 0o755); err != nil {
+		if err := makeGitDir(filepath.Join(paths[i], ".git")); err != nil {
 			t.Fatal(err)
 		}
 	}

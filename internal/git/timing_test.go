@@ -191,9 +191,9 @@ func TestScanTimingRealGit(t *testing.T) {
 	dead := repo("dead", "http://user:secret@"+addr+"/private/project")
 	fresh := repo("fresh", bare)
 	missing := repo("missing", filepath.Join(remotes, "no-such.git"))
-	if err := os.MkdirAll(filepath.Join(root, "invalid", ".git"), 0755); err != nil {
-		t.Fatal(err)
-	}
+	// Plausible for the walk, but Git rejects this HEAD.
+	makeDirs(t, root, "invalid/.git")
+	writeTestFile(t, filepath.Join(root, "invalid", ".git", "HEAD"), "damaged\n")
 	if err := os.WriteFile(filepath.Join(root, "file"), nil, 0644); err != nil {
 		t.Fatal(err)
 	}
