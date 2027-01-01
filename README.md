@@ -193,8 +193,9 @@ make clean
 
 If a stuck repo seems to keep appearing, set `FOSSOR_DEBUG=1` and re-run fossor.
 Stale `.git/*.lock` files that fossor recovers are logged to
-`~/.cache/fossor/debug.log` with the repo path, lock file, and the lock's age
-at removal time. More in [docs/reference/troubleshooting.md](docs/reference/troubleshooting.md).
+`~/.cache/fossor/debug.log` (on Linux; see the
+[CLI reference](docs/reference/cli.md#cache) for other platforms) with the repo
+path, lock file, and the lock's age at removal time. More in [docs/reference/troubleshooting.md](docs/reference/troubleshooting.md).
 
 ## Documentation
 
