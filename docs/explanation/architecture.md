@@ -66,6 +66,14 @@ Every checkout then runs `git status --porcelain=v2 --branch` via `Git.RefreshSt
 
 The Tea `Cmd` that wraps the channel is re-issued on every received message, so the UI streams one repo per turn until the channel closes.
 
+A user action can overtake the remote result of its repository. `internal/ui/reconcile.go` settles such rows:
+
+- A skipped result means a user operation pre-empted the fetch in `OperationCoordinator`. The app waits for its turn in the coordinator, then repeats the fetch at low priority unless a user pull or fetch has set the row's verification by then. Only another user operation can cause a further attempt.
+- A result whose status may be older than the row contributes only its confirmed default branch and the outcome of its fetch. After a successful fetch the local status is read again before the row is verified.
+- Coordinator revisions order the outcomes of user and discovery fetches, whatever order their messages arrive in.
+
+`Scan complete` is shown after the channel has closed and every such follow-up has finished.
+
 ## Action Registry
 
 `internal/ui/manageview/registry.go` defines a list of declarative `Action` entries — each with a key, label, condition for enabling, optional confirmation gate, and a handler that returns a `tea.Cmd`. The action grid view reads this registry to render the bottom half of the Status tab. Adding a new repo action is a one-entry registry change plus the handler.

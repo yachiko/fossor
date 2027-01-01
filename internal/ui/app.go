@@ -56,6 +56,11 @@ type App struct {
 	manageSession       uint64
 	discoveryGeneration uint64
 	userUpdateDiscovery map[string]uint64
+	discoveryDrained    bool                     // every discovery result has arrived
+	unsettled           map[string]bool          // rows whose discovery result needs a follow-up
+	remoteOutcomes      map[string]remoteOutcome // fetch or pull behind each row's verification
+	remoteReadAt        map[string]time.Time     // when a status read after a successful fetch was applied
+	rowUpdatedAt        map[string]time.Time     // when a RepoUpdatedMsg last changed the row
 	statusSeq           uint64                   // sequence number of the latest status message
 	bulkBatches         map[uint64]*bulkProgress // unfinished bulk operations by batch
 
@@ -72,8 +77,9 @@ type bulkProgress struct {
 // NewApp creates the root application model.
 const autoRefreshInterval = 30 * time.Second
 
-// cacheSaveDelay coalesces remote refresh results into one cache write.
-const cacheSaveDelay = time.Second
+// cacheSaveDelay coalesces remote refresh results into one cache write. It is a
+// variable so that tests need not wait for it.
+var cacheSaveDelay = time.Second
 
 // statusClearDelay is how long an auto-clearing status message stays visible.
 // It is a variable so that tests need not wait for it.
@@ -101,6 +107,10 @@ func NewApp(g git.Git, rootDir string, recursive, noFetch, noAutoRefresh bool, o
 		appCtx:              appCtx,
 		cancelApp:           cancelApp,
 		userUpdateDiscovery: make(map[string]uint64),
+		unsettled:           make(map[string]bool),
+		remoteOutcomes:      make(map[string]remoteOutcome),
+		remoteReadAt:        make(map[string]time.Time),
+		rowUpdatedAt:        make(map[string]time.Time),
 		bulkBatches:         make(map[uint64]*bulkProgress),
 	}
 	a.mainScreen.SetContext(appCtx)
@@ -164,49 +174,38 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 	case common.RepoDiscoveredMsg:
 		if msg.Local {
-			superseded := a.discoverySuperseded(msg.Repo.Path, msg.DiscoveryGeneration)
 			a.discovered++
-			a.localRepos[msg.Repo.Path] = msg.Repo
-			a.liveRepos[msg.Repo.Path] = msg.Repo
-			if !superseded {
-				a.mainScreen.UpdateRepo(msg.Repo)
-				if a.noFetch {
-					a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Verified)
-				} else {
-					a.refreshTotal++
-					// Local status is fresh; only ahead/behind await the fetch.
-					a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Checking)
-				}
-				a.syncManageWithRow(msg.Repo.Path)
-			} else if !a.noFetch {
+			if !a.noFetch {
 				a.refreshTotal++
 			}
+			repo := msg.Repo
+			superseded := a.discoverySuperseded(repo.Path, msg.DiscoveryGeneration)
+			if superseded {
+				// A user action has already read this row, possibly later than
+				// this result, so the row and the cache keep that status.
+				repo = a.mainScreen.Repo(repo.Path).KeepConfirmedDefault(repo)
+			}
+			a.storeRow(repo)
+			if !superseded || a.mainScreen.Verification(repo.Path) == mainscreen.Unverified {
+				if a.noFetch {
+					a.mainScreen.SetVerification(repo.Path, mainscreen.Verified)
+				} else {
+					// Local status is fresh; only ahead/behind await the fetch.
+					a.mainScreen.SetVerification(repo.Path, mainscreen.Checking)
+				}
+			}
+			a.syncManageWithRow(repo.Path)
 			a.mainScreen.SetProgress(a.scanStatus())
 			return a, waitForDiscovery(msg.Ch, msg.DiscoveryGeneration)
 		}
-		a.refreshDone++
-		var saveCmd tea.Cmd
-		// Discovery refreshes for sibling worktrees share one coordinator key.
-		// A later sibling fetch advances that key's revision but must not discard
-		// this checkout's completed status result.
-		if !msg.Skipped && !a.discoverySuperseded(msg.Repo.Path, msg.DiscoveryGeneration) {
-			a.liveRepos[msg.Repo.Path] = msg.Repo
-			a.localRepos[msg.Repo.Path] = msg.Repo
-			saveCmd = a.scheduleCacheSave()
-			a.mainScreen.UpdateRepo(msg.Repo)
-			if msg.FetchErr != nil {
-				a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.RemoteError)
-			} else {
-				a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Verified)
-			}
-			a.syncManageWithRow(msg.Repo.Path)
+		cmd := a.handleRemoteResult(msg)
+		if msg.FollowUp {
+			return a, cmd
 		}
-		if a.localDone {
-			a.mainScreen.SetProgress(a.refreshStatus())
-		} else {
-			a.mainScreen.SetProgress(a.scanStatus())
-		}
-		return a, tea.Batch(waitForDiscovery(msg.Ch, msg.DiscoveryGeneration), saveCmd)
+		return a, tea.Batch(waitForDiscovery(msg.Ch, msg.DiscoveryGeneration), cmd)
+
+	case fetchTurnMsg:
+		return a, a.handleFetchTurn(msg)
 
 	case cacheSaveMsg:
 		a.cacheSavePending = false
@@ -224,10 +223,8 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			if !a.localDone && !a.cancelled {
 				a.finishLocalScan()
 			}
-			a.discovering = false
-			a.mainScreen.SetProgress("")
-			a.showMainStatus(fmt.Sprintf("Scan complete: %d repos", a.discovered))
-			return a, tea.Batch(a.scheduleClearStatus(), a.saveCacheCmd())
+			a.discoveryDrained = true
+			return a, tea.Batch(a.finishScan(), a.saveCacheCmd())
 		}
 
 	case common.SwitchToManageMsg:
@@ -262,23 +259,7 @@ func (a *App) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return a, refreshCmd
 
 	case common.RepoUpdatedMsg:
-		if msg.Source == common.RepoUpdateUserAction {
-			a.userUpdateDiscovery[msg.Repo.Path] = a.discoveryGeneration
-		}
-		// The update was read locally, possibly before discovery confirmed the
-		// default branch, so it is merged with the row as it is now.
-		repo := msg.Repo.KeepConfirmedDefault(a.mainScreen.Repo(msg.Repo.Path))
-		a.mainScreen.UpdateRepo(repo)
-		if msg.RemoteError {
-			a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.RemoteError)
-		} else if msg.Verified {
-			a.mainScreen.SetVerification(msg.Repo.Path, mainscreen.Verified)
-		}
-		if a.manageModel != nil && a.manageModel.Repo.Path == msg.Repo.Path {
-			a.manageModel.UpdateRepo(repo)
-			a.syncManageWithRow(msg.Repo.Path)
-		}
-		return a, nil
+		return a, a.handleRepoUpdated(msg)
 
 	case common.OperationResultMsg:
 		status := msg.Op + " " + msg.RepoName
@@ -367,6 +348,11 @@ func (a *App) startDiscovery() tea.Cmd {
 	a.cacheDirty = false
 	a.refreshTotal = 0
 	a.refreshDone = 0
+	a.discoveryDrained = false
+	a.unsettled = make(map[string]bool)
+	a.remoteOutcomes = make(map[string]remoteOutcome)
+	a.remoteReadAt = make(map[string]time.Time)
+	a.rowUpdatedAt = make(map[string]time.Time)
 
 	ctx, cancel := context.WithCancel(a.appCtx)
 	a.cancelCtx = cancel
@@ -398,6 +384,10 @@ func (a *App) syncManageWithRow(path string) {
 	}
 }
 
+// discoverySuperseded reports whether a user action on the repository at path
+// completed during the given scan, so that the row may be newer than a status
+// discovery read. User actions on sibling worktrees do not count: they change
+// another checkout, even though their remote operations share a coordinator key.
 func (a *App) discoverySuperseded(path string, generation uint64) bool {
 	updatedGeneration, ok := a.userUpdateDiscovery[path]
 	return ok && updatedGeneration == generation
@@ -510,8 +500,9 @@ func (a *App) bulkRefreshCmd(msg common.BulkOperationTickMsg) tea.Cmd {
 	remote := msg.Op == "pull" || msg.Op == "fetch"
 	verified, remoteError := remote && msg.Err == nil, remote && msg.Err != nil
 	return func() tea.Msg {
+		readAt := time.Now()
 		updated, _ := g.GetRepoInfo(ctx, path)
-		return common.RepoUpdatedMsg{Repo: updated, Verified: verified, RemoteError: remoteError, Source: common.RepoUpdateUserAction}
+		return common.RepoUpdatedMsg{Repo: updated, Verified: verified, RemoteError: remoteError, Revision: msg.Revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 	}
 }
 

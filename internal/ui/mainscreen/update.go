@@ -4,6 +4,7 @@ import (
 	"context"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/charmbracelet/bubbles/key"
 	tea "github.com/charmbracelet/bubbletea"
@@ -204,8 +205,9 @@ func (m *Model) pullSelected() tea.Cmd {
 		},
 		func() tea.Msg {
 			ctx := m.operationContext()
+			readAt := time.Now()
 			updated, _ := g.GetRepoInfo(ctx, repo.Path)
-			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Revision: revision, Source: common.RepoUpdateUserAction}
+			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Revision: revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 		},
 	)
 }
@@ -238,8 +240,9 @@ func (m *Model) fetchSelected() tea.Cmd {
 		},
 		func() tea.Msg {
 			ctx := m.operationContext()
+			readAt := time.Now()
 			updated, _ := g.GetRepoInfo(ctx, repo.Path)
-			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Revision: revision, Source: common.RepoUpdateUserAction}
+			return common.RepoUpdatedMsg{Repo: updated, Verified: operationErr == nil, RemoteError: operationErr != nil, Revision: revision, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 		},
 	)
 }
@@ -266,8 +269,9 @@ func (m *Model) switchDefaultSelected() tea.Cmd {
 		},
 		func() tea.Msg {
 			ctx := m.operationContext()
+			readAt := time.Now()
 			updated, _ := g.GetRepoInfo(ctx, repo.Path)
-			return common.RepoUpdatedMsg{Repo: updated, Source: common.RepoUpdateUserAction}
+			return common.RepoUpdatedMsg{Repo: updated, ReadAt: readAt, Source: common.RepoUpdateUserAction}
 		},
 	)
 }
@@ -337,15 +341,16 @@ func (m *Model) pullAll() tea.Cmd {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			var err error
+			var revision uint64
 			if coordinator != nil {
-				_, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
+				revision, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
 					_, err := g.Pull(ctx, r.Path)
 					return err
 				})
 			} else {
 				_, err = g.Pull(ctx, r.Path)
 			}
-			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "pull", Err: err}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "pull", Err: err, Revision: revision}
 		})
 	}
 	return tea.Sequence(
@@ -380,14 +385,15 @@ func (m *Model) fetchAll() tea.Cmd {
 			sem <- struct{}{}
 			defer func() { <-sem }()
 			var err error
+			var revision uint64
 			if coordinator != nil {
-				_, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
+				revision, _, err = coordinator.Run(ctx, r.CoordinatorKey(), true, func(ctx context.Context) error {
 					return g.Fetch(ctx, r.Path)
 				})
 			} else {
 				err = g.Fetch(ctx, r.Path)
 			}
-			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "fetch", Err: err}
+			return common.BulkOperationTickMsg{Batch: batch, Total: total, RepoName: r.Name, Path: r.Path, Op: "fetch", Err: err, Revision: revision}
 		})
 	}
 	return tea.Sequence(
@@ -411,9 +417,10 @@ func RefreshRepoCmd(g git.Git, path string, fetch bool, contexts ...context.Cont
 		if fetch {
 			_ = g.Fetch(ctx, path)
 		}
+		readAt := time.Now()
 		info, err := g.GetRepoInfo(ctx, path)
 		if err == nil {
-			return common.RepoUpdatedMsg{Repo: info}
+			return common.RepoUpdatedMsg{Repo: info, ReadAt: readAt}
 		}
 		return nil
 	}
@@ -434,9 +441,10 @@ func (m *Model) RefreshSelected(g git.Git) tea.Cmd {
 		} else {
 			_ = git.BackgroundFetch(ctx, g, repo.Path)
 		}
+		readAt := time.Now()
 		info, err := g.GetRepoInfo(ctx, repo.Path)
 		if err == nil {
-			return common.RepoUpdatedMsg{Repo: info}
+			return common.RepoUpdatedMsg{Repo: info, ReadAt: readAt}
 		}
 		return nil
 	}
