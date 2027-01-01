@@ -35,6 +35,8 @@ make build && ./fossor testdata/repos --no-fetch
 
 `--no-fetch` skips the network round-trip during discovery so the TUI lands instantly.
 
+The tests are safe to run from a Git hook or `git rebase --exec`: fixtures ignore inherited repository variables such as `GIT_DIR`. Start Git only through `internal/gitexec`, or `internal/gittest` in tests; a test enforces this.
+
 ## Commit Style
 
 We use [Conventional Commits](https://www.conventionalcommits.org/). Look at `git log` for examples. Common types:

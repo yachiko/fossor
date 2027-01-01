@@ -5,12 +5,13 @@ import (
 	"errors"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 // markerScript returns a script that only creates the returned marker file.
@@ -30,9 +31,7 @@ func markerScript(t *testing.T) (script, marker string) {
 
 func setRepoConfig(t *testing.T, dir, key, value string) {
 	t.Helper()
-	if out, err := exec.Command("git", "-C", dir, "config", key, value).CombinedOutput(); err != nil {
-		t.Fatalf("git config %s: %s: %v", key, out, err)
-	}
+	gittest.Run(t, dir, "config", key, value)
 }
 
 func markerExists(t *testing.T, marker string) bool {
@@ -49,7 +48,7 @@ func markerExists(t *testing.T, marker string) bool {
 func requireUnhardenedRuns(t *testing.T, dir, marker string, args ...string) {
 	t.Helper()
 	// The script fails on purpose, so Git's own exit status does not matter.
-	out, _ := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+	out, _ := gittest.Command(dir, args...).CombinedOutput()
 	if !markerExists(t, marker) {
 		t.Skipf("installed git does not run the configured command for %v: %s", args, out)
 	}

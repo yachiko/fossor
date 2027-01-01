@@ -4,30 +4,19 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 func setupTestRepo(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
-	cmds := [][]string{
-		{"git", "init"},
-		{"git", "config", "user.email", "test@test.com"},
-		{"git", "config", "user.name", "Test"},
-		{"git", "commit", "--allow-empty", "-m", "initial commit"},
-	}
-	for _, args := range cmds {
-		cmd := exec.Command(args[0], args[1:]...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("setup %v: %s: %v", args, out, err)
-		}
-	}
+	gittest.Init(t, dir)
 	return dir
 }
 
@@ -82,11 +71,7 @@ func TestRefreshStatusRereadsCountsAndRetainsIdentity(t *testing.T) {
 	other := filepath.Join(root, "other")
 	run := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", append([]string{"-c", "user.email=test@test.com", "-c", "user.name=Test"}, args...)...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s: %v", args, out, err)
-		}
+		gittest.Run(t, dir, append([]string{"-c", "user.email=test@test.com", "-c", "user.name=Test"}, args...)...)
 	}
 	run(root, "init", "--bare", "--initial-branch=main", bare)
 	run(root, "clone", bare, clone)
@@ -186,11 +171,7 @@ func TestGetRemoteDefaultBranchDoesNotUpdateOriginHEAD(t *testing.T) {
 	clone := filepath.Join(root, "clone")
 	run := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s: %v", args, out, err)
-		}
+		gittest.Run(t, dir, args...)
 	}
 	run(root, "init", "--bare", "--initial-branch=main", bare)
 	run(root, "clone", bare, clone)
@@ -449,19 +430,7 @@ func TestDiscovery(t *testing.T) {
 		if err := os.Mkdir(dir, 0755); err != nil {
 			t.Fatalf("mkdir %s: %v", dir, err)
 		}
-		cmds := [][]string{
-			{"git", "init"},
-			{"git", "config", "user.email", "test@test.com"},
-			{"git", "config", "user.name", "Test"},
-			{"git", "commit", "--allow-empty", "-m", "init"},
-		}
-		for _, args := range cmds {
-			cmd := exec.Command(args[0], args[1:]...)
-			cmd.Dir = dir
-			if out, err := cmd.CombinedOutput(); err != nil {
-				t.Fatalf("setup %s %v: %s: %v", name, args, out, err)
-			}
-		}
+		gittest.Init(t, dir)
 	}
 
 	// Also create a non-repo directory
@@ -495,11 +464,7 @@ func TestDiscoveryFindsLinkedWorktreesAndExcludesSubmodules(t *testing.T) {
 	outside := filepath.Join(t.TempDir(), "outside")
 	run := func(dir string, args ...string) {
 		t.Helper()
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %s: %v", args, out, err)
-		}
+		gittest.Run(t, dir, args...)
 	}
 	run(root, "init", "--initial-branch=main", primary)
 	run(primary, "config", "user.email", "test@test.com")
@@ -540,11 +505,7 @@ func TestTryClearStaleLocksInLinkedWorktree(t *testing.T) {
 	t.Cleanup(func() { staleLockThreshold = orig })
 	primary := setupTestRepo(t)
 	linked := filepath.Join(t.TempDir(), "linked")
-	cmd := exec.Command("git", "worktree", "add", "-b", "feature", linked)
-	cmd.Dir = primary
-	if out, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("worktree add: %s: %v", out, err)
-	}
+	gittest.Run(t, primary, "worktree", "add", "-b", "feature", linked)
 	identity, err := NewExecGit().resolveIdentity(context.Background(), linked)
 	if err != nil {
 		t.Fatal(err)
@@ -657,18 +618,9 @@ func TestSanitize(t *testing.T) {
 func TestGetLogPreservesRawCommitFields(t *testing.T) {
 	dir := setupTestRepo(t)
 	// Plant a commit with ANSI escape in subject and author.
-	cmds := [][]string{
-		{"git", "config", "user.email", "evil@example.com"},
-		{"git", "config", "user.name", "Mal\x1b[31mlory"},
-		{"git", "commit", "--allow-empty", "-m", "subject \x1b[2J\x1b[H pwned"},
-	}
-	for _, args := range cmds {
-		c := exec.Command(args[0], args[1:]...)
-		c.Dir = dir
-		if out, err := c.CombinedOutput(); err != nil {
-			t.Fatalf("setup %v: %s: %v", args, out, err)
-		}
-	}
+	gittest.Run(t, dir, "config", "user.email", "evil@example.com")
+	gittest.Run(t, dir, "config", "user.name", "Mal\x1b[31mlory")
+	gittest.Run(t, dir, "commit", "--allow-empty", "-m", "subject \x1b[2J\x1b[H pwned")
 	g := NewExecGit()
 	commits, err := g.GetLog(context.Background(), dir, 1)
 	if err != nil || len(commits) != 1 {

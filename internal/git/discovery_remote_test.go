@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 func noRemotes(_, remote string) (string, error) {
@@ -68,7 +70,7 @@ func TestDiscoverWithoutOriginSkipsOnlyDefaultBranchQuery(t *testing.T) {
 func TestDiscoverRepositoryWithoutRemotesRealGit(t *testing.T) {
 	root := t.TempDir()
 	path := filepath.Join(root, "repo")
-	runGitCmd(t, root, "init", path)
+	gittest.Run(t, root, "init", path)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	got, ok := collectTerminals(t, Discover(ctx, DiscoveryOptions{

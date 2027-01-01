@@ -3,13 +3,13 @@ package e2e
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/yachiko/fossor/internal/git"
+	"github.com/yachiko/fossor/internal/gittest"
 )
 
 // fixedDate is used for deterministic commits.
@@ -20,9 +20,8 @@ const fixedDate = "2025-01-15T12:00:00+00:00"
 // the file:// protocol (needed for submodule/clone operations).
 func gitCmd(t *testing.T, dir string, args ...string) string {
 	t.Helper()
-	cmd := exec.Command("git", args...)
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(),
+	cmd := gittest.Command(dir, args...)
+	cmd.Env = append(cmd.Env,
 		"GIT_AUTHOR_DATE="+fixedDate,
 		"GIT_COMMITTER_DATE="+fixedDate,
 		"GIT_CONFIG_COUNT=1",
@@ -73,17 +72,7 @@ func commitToBare(t *testing.T, barePath, msg string) {
 	t.Helper()
 	tmp := filepath.Join(t.TempDir(), "clone")
 
-	cmd := exec.Command("git", "clone", barePath, tmp)
-	cmd.Env = append(os.Environ(),
-		"GIT_CONFIG_COUNT=1",
-		"GIT_CONFIG_KEY_0=protocol.file.allow",
-		"GIT_CONFIG_VALUE_0=always",
-	)
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("clone bare: %s: %v", out, err)
-	}
-
+	gitCmd(t, barePath, "clone", barePath, tmp)
 	gitCmd(t, tmp, "config", "user.email", "other@test.com")
 	gitCmd(t, tmp, "config", "user.name", "Other")
 	gitCmd(t, tmp, "commit", "--allow-empty", "-m", msg)
@@ -649,4 +638,16 @@ func TestE2E_DiscoverySkipsRecentFetch(t *testing.T) {
 	if got := discover(); got.Behind != 1 || got.Status != git.StatusBehind {
 		t.Errorf("second launch: behind = %d, status = %v; want the first fetch's 1 and Behind", got.Behind, got.Status)
 	}
+}
+
+func TestFixturesIgnoreInheritedRepository(t *testing.T) {
+	victim := gittest.NewVictim(t)
+	victim.Hijack(t)
+	repo, bare := setupRepoWithRemote(t)
+	commitToBare(t, bare, "pushed")
+	gitCmd(t, repo, "fetch")
+	if got := gitCmd(t, repo, "log", "-1", "--format=%s", "origin/main"); got != "pushed" {
+		t.Errorf("fixture's origin/main = %q, want pushed", got)
+	}
+	victim.AssertUntouched(t)
 }

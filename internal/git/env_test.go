@@ -211,3 +211,13 @@ func TestReportIgnoredEnv(t *testing.T) {
 		t.Errorf("debug log = %q, want the names without values", log)
 	}
 }
+
+func TestFixturesIgnoreInheritedRepository(t *testing.T) {
+	victim := gittest.NewVictim(t)
+	victim.Hijack(t)
+	repo := setupTwoRemotes(t, "fork")
+	if got := gittest.Run(t, repo, "branch", "--show-current"); got != "topic" {
+		t.Errorf("fixture's branch = %q, want topic", got)
+	}
+	victim.AssertUntouched(t)
+}
